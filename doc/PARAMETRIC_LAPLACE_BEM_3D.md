@@ -182,9 +182,10 @@ Repeated degree labels that select the same Gauss rule are skipped; only
 distinct rules count as refinements. An interior closest-point normal peak
 must also be sampled within its local distance scale before two rules may
 claim convergence; unresolved peaks return status 3 at the caps. Coincident
-panels use the product-domain Duffy rule described below. Edge-touching,
-vertex-touching and separated pairs retain the projected squared-radial source
-fan. For each
+panels use the product-domain Duffy rule described below. Assembly takes
+edge-touching and vertex-touching pairs from the connectivity and integrates
+them with the shared-edge and common-vertex charts below. Separated pairs use
+the projected squared-radial source fan. For each
 local V, K, W and constant-subtraction block, acceptance requires the maximum
 entry change to be at most `absolute_tolerance + relative_tolerance *
 maxval(abs(current_block))`. The tolerances apply to local blocks, not to
@@ -326,19 +327,36 @@ The pair test checks this before symmetry averaging, for aspect ratios 1 and
 on the unit sphere and raw V/W symmetry at a tighter pair tolerance. Global
 sphere-harmonic mesh convergence remains the independent discretization oracle.
 
-## Explicit shared-edge pair chart
+## Shared-edge and common-vertex pair charts
 
 `integrate_parametric_bem_p2_pair` accepts an optional `edge_chart` of type
 `bem_shared_edge_chart_t`. Each column of `vertices(3,2)` gives the local
 indices of shared endpoints A,B and the opposite vertex, in the same endpoint
-order on both panels. The caller must supply actual matching connectivity.
-The positive `aspect` parameter controls only a bijective angular change of
-coordinates. There is no inferred geometry classifier or automatic dispatch.
+order on both panels. The positive `aspect` parameter controls only a
+bijective angular change of coordinates. With the optional `faces` instead,
+the pair rule follows from the connectivity as in assembly. Two common
+vertices select the edge chart with
 
-The seven generated charts integrate the unchanged physical V/K/W/C kernels,
-with the original stopping and degree/work limits. The independent regression
-is the aspect40 public affine rectangle split across its diagonal, using full
-physical clipped-overlap V/W reference matrices and coplanar K/C. One hundred
-exact product-simplex moments separately check coverage and measure. These
-checks do not establish curved/general surface accuracy or resolve the
-remaining consumer shared-edge failures.
+    aspect = L**2/(2*sqrt(A_i*A_j)),
+
+L the shared chord and A_i, A_j the chord-triangle areas, so the aspect is L
+over the mean panel height across the edge. One common vertex O selects the
+common-vertex chart. On {0 <= x2 <= x1 <= 1}, with barycentrics 1-x1, x1-x2,
+x2 at O and the two other vertices,
+
+    x = xi*(1, first),  y = xi*second*(1, third),  weight = xi**3*second,
+
+covers y1 <= x1, and exchanging x and y covers the rest. The weight cancels
+the point singularity 1/xi.
+
+The seven edge charts and the vertex chart integrate the unchanged physical
+V/K/W/C kernels, with the original stopping and degree/work limits. The
+independent regression of the edge charts is the aspect40 public affine
+rectangle split across its diagonal, using full physical clipped-overlap V/W
+reference matrices and coplanar K/C. One hundred exact product-simplex moments
+separately check coverage and measure. On a torus with 48 poloidal and 6
+toroidal edges (panel aspect about 30), every pair against one panel converges
+at the default tolerances (test_bem_elongated_pairs). The generic fan rule
+fails there for the edge and vertex neighbours at degree 48. Pairs whose
+panels nearly touch along a ray, such as vertex neighbours across a thin
+panel, still converge only algebraically in the degree.

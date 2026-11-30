@@ -24,6 +24,7 @@ module fortfem_parametric_bem_high_order
     use fortfem_generated_bem_edge_chart_5, only: bem_edge_chart_5
     use fortfem_generated_bem_edge_chart_6, only: bem_edge_chart_6
     use fortfem_generated_bem_edge_chart_7, only: bem_edge_chart_7
+    use fortfem_generated_bem_vertex_chart, only: bem_vertex_chart
     use fortfem_triangle_duffy_quadrature, only: triangle_duffy_quadrature
     use fortfem_bem_circulant, only: bem_circulant_t, circulant_matrix_t
     use fortnum_quadrature, only: gauss_legendre_ab
@@ -410,6 +411,57 @@ contains
         status=0
     end subroutine
 
+    pure subroutine integrate_shared_vertex(surface,i,j,vertices,bank,l, &
+            block,evaluations,status)
+        !! vertices(:,p) lists the local common vertex, then the other two.
+        !! Barycentrics on {0<=x2<=x1<=1}: 1-x1, x1-x2 and x2 at vertices(:,p).
+        class(bem_surface_t), intent(in) :: surface
+        integer, intent(in) :: i,j,l,vertices(3,2)
+        type(rule_bank_t), intent(in) :: bank
+        type(block_t), intent(out) :: block
+        integer(int64), intent(out) :: evaluations
+        integer, intent(out) :: status
+        type(point_t) :: target,source
+        real(dp) :: x(2),y(2),weight,uv(2)
+        integer :: region,a,b,c,d,n
+        call clear(block)
+        evaluations=0
+        n=bank%line_count(l)
+        do region=1,2
+            do a=1,n
+                do b=1,n
+                    do c=1,n
+                        do d=1,n
+                            if (region==1) then
+                                call bem_vertex_chart(bank%nodes(a,l), &
+                                    bank%nodes(b,l),bank%nodes(c,l), &
+                                    bank%nodes(d,l),x(1),x(2),y(1),y(2),weight)
+                            else
+                                call bem_vertex_chart(bank%nodes(a,l), &
+                                    bank%nodes(b,l),bank%nodes(c,l), &
+                                    bank%nodes(d,l),y(1),y(2),x(1),x(2),weight)
+                            end if
+                            uv=(1-x(1))*corners(:,vertices(1,1))+(x(1)-x(2))* &
+                                corners(:,vertices(2,1))+x(2)*corners(:,vertices(3,1))
+                            call sample(surface,i,uv,target,status)
+                            if (status/=0) return
+                            uv=(1-y(1))*corners(:,vertices(1,2))+(y(1)-y(2))* &
+                                corners(:,vertices(2,2))+y(2)*corners(:,vertices(3,2))
+                            call sample(surface,j,uv,source,status)
+                            if (status/=0) return
+                            weight=weight*bank%line_w(a,l)*bank%line_w(b,l)* &
+                                bank%line_w(c,l)*bank%line_w(d,l)
+                            call add_integrand(target,source,weight,block,status)
+                            if (status/=0) return
+                            evaluations=evaluations+1
+                        end do
+                    end do
+                end do
+            end do
+        end do
+        status=0
+    end subroutine
+
     pure subroutine integrate_rule(surface,target_panel,source_panel,bank,l, &
             target_points,block,evaluations,resolved,status)
         class(bem_surface_t), intent(in) :: surface
@@ -523,6 +575,52 @@ contains
         pieces=min(MAX_FAN_PIECES,max(1,ceiling(ratio-64*epsilon(1.0_dp))))
     end function
 
+    pure subroutine adjacency(surface,faces,i,j,chart,vertices,shared,status)
+        !! shared counts the common vertices of panels i /= j. For an edge the
+        !! chart aspect is the shared chord over the mean panel height across
+        !! it, L**2/(2*A). For a vertex, vertices(1,:) is the common one.
+        class(bem_surface_t), intent(in) :: surface
+        integer, intent(in) :: faces(:,:),i,j
+        type(bem_shared_edge_chart_t), intent(out) :: chart
+        integer, intent(out) :: vertices(3,2),shared,status
+        real(dp) :: x(3,3,2),ta(3),tb(3),edge,area(2),u(3),v(3)
+        integer :: a,b,ka(2),kb(2),p,panel
+        shared=0; status=0; vertices=0
+        if (i==j) return
+        do a=1,3
+            do b=1,3
+                if (faces(a,i)/=faces(b,j)) cycle
+                shared=shared+1
+                if (shared>2) return
+                ka(shared)=a; kb(shared)=b
+            end do
+        end do
+        if (shared==1) then
+            vertices(:,1)=[ka(1),mod(ka(1),3)+1,mod(ka(1)+1,3)+1]
+            vertices(:,2)=[kb(1),mod(kb(1),3)+1,mod(kb(1)+1,3)+1]
+            return
+        end if
+        if (shared/=2) return
+        chart%vertices(:,1)=[ka(1),ka(2),6-ka(1)-ka(2)]
+        chart%vertices(:,2)=[kb(1),kb(2),6-kb(1)-kb(2)]
+        do p=1,2
+            panel=i
+            if (p==2) panel=j
+            do a=1,3
+                call surface%evaluate(panel,corners(:,a),x(:,a,p),ta,tb,status)
+                if (status/=0) return
+            end do
+            u=x(:,2,p)-x(:,1,p); v=x(:,3,p)-x(:,1,p)
+            area(p)=norm2([u(2)*v(3)-u(3)*v(2),u(3)*v(1)-u(1)*v(3), &
+                u(1)*v(2)-u(2)*v(1)])/2
+        end do
+        edge=norm2(x(:,ka(2),1)-x(:,ka(1),1))
+        status=2
+        chart%aspect=edge**2/(2*sqrt(area(1)*area(2)))
+        if (.not. ieee_is_finite(chart%aspect) .or. chart%aspect<=0) return
+        status=0
+    end subroutine
+
     pure real(dp) function difference_ratio(current,previous,options) result(r)
         type(block_t), intent(in) :: current,previous
         type(bem_pair_options_t), intent(in) :: options
@@ -535,7 +633,7 @@ contains
     end function
 
     pure subroutine converge_pair(surface,i,j,options,bank,points,block, &
-            report,status,edge_chart)
+            report,status,edge_chart,vertices)
         class(bem_surface_t), intent(in) :: surface
         integer, intent(in) :: i,j
         type(bem_pair_options_t), intent(in) :: options
@@ -546,6 +644,7 @@ contains
         integer, intent(out) :: status
         type(block_t) :: previous
         type(bem_shared_edge_chart_t), optional, intent(in) :: edge_chart
+        integer, optional, intent(in) :: vertices(3,2)
         integer(int64) :: bound,evaluations
         integer :: l
         logical :: resolved,have_previous
@@ -557,9 +656,14 @@ contains
             bound=3_int64*bank%count(l)*int(bank%line_count(l),int64)**2
             if (i==j) bound=2*bound
             if (present(edge_chart)) bound=7_int64*int(bank%line_count(l),int64)**4
+            if (present(vertices)) bound=2_int64*int(bank%line_count(l),int64)**4
             if (bound>options%maximum_evaluations-report%kernel_evaluations) exit
             if (present(edge_chart)) then
                 call integrate_shared_edge(surface,i,j,edge_chart,bank,l, &
+                    block,evaluations,status)
+                resolved=.true.
+            else if (present(vertices)) then
+                call integrate_shared_vertex(surface,i,j,vertices,bank,l, &
                     block,evaluations,status)
                 resolved=.true.
             else if (i==j) then
@@ -599,9 +703,42 @@ contains
         report%failed_pairs=1
     end subroutine
 
+    pure subroutine pair_blocks(surface,faces,i,j,options,bank,points,block, &
+            report,status)
+        !! Edge- and vertex-adjacent pairs use their singular charts. The
+        !! generic rule converges only algebraically there on curved panels.
+        class(bem_surface_t), intent(in) :: surface
+        integer, intent(in) :: faces(:,:),i,j
+        type(bem_pair_options_t), intent(in) :: options
+        type(rule_bank_t), intent(in) :: bank
+        type(point_t), intent(in) :: points(:,:)
+        type(block_t), intent(out) :: block
+        type(bem_pair_report_t), intent(out) :: report
+        integer, intent(out) :: status
+        type(bem_shared_edge_chart_t) :: chart
+        integer :: vertices(3,2),shared
+        call adjacency(surface,faces,i,j,chart,vertices,shared,status)
+        if (status/=0) then
+            call clear(block)
+            report=bem_pair_report_t(failed_pairs=1)
+            return
+        end if
+        select case(shared)
+        case(2)
+            call converge_pair(surface,i,j,options,bank,points,block,report, &
+                status,edge_chart=chart)
+        case(1)
+            call converge_pair(surface,i,j,options,bank,points,block,report, &
+                status,vertices=vertices)
+        case default
+            call converge_pair(surface,i,j,options,bank,points,block,report,status)
+        end select
+    end subroutine
+
     subroutine integrate_parametric_bem_p2_pair(surface,i,j,options, &
-            v,k,w,correction,report,status,edge_chart)
+            v,k,w,correction,report,status,edge_chart,faces)
         !! Raw local forms; no symmetry averaging and no closed-surface jump.
+        !! With faces, the rule is chosen from connectivity as in assembly.
         class(bem_surface_t), intent(in) :: surface
         integer, intent(in) :: i,j
         type(bem_pair_options_t), intent(in) :: options
@@ -609,6 +746,7 @@ contains
         type(bem_pair_report_t), intent(out) :: report
         integer, intent(out) :: status
         type(bem_shared_edge_chart_t), optional, intent(in) :: edge_chart
+        integer, optional, intent(in) :: faces(:,:)
         type(rule_bank_t) :: bank
         type(point_t), allocatable :: points(:,:)
         type(block_t) :: block
@@ -636,8 +774,15 @@ contains
                 if (status/=0) return
             end do
         end do
-        call converge_pair(surface,i,j,options,bank,points,block,report,status, &
-            edge_chart)
+        if (present(faces) .and. .not. present(edge_chart)) then
+            status=1
+            if (max(i,j)>size(faces,2)) return
+            call pair_blocks(surface,faces,i,j,options,bank,points,block,report, &
+                status)
+        else
+            call converge_pair(surface,i,j,options,bank,points,block,report, &
+                status,edge_chart)
+        end if
         if (status/=0) return
         v=block%v; k=block%k; w=block%w; correction=block%c
     end subroutine
@@ -708,7 +853,7 @@ contains
         allocate(blocks(nf,chunk),pair_status(nf,chunk))
         do i0=1,nf,chunk
             i1=min(nf,i0+chunk-1)
-            call compute_pair_blocks(surface,i0,i1,nf,options,bank,points, &
+            call compute_pair_blocks(surface,faces,i0,i1,nf,options,bank,points, &
                 blocks,pair_status,evaluations,dmax,ratio)
             do i=i0,i1
                 do j=1,nf
@@ -959,7 +1104,7 @@ contains
         allocate (blocks(nf, chunk), pair_status(nf, chunk))
         do i0 = 1, np, chunk
             i1 = min(np, i0 + chunk - 1)
-            call compute_pair_blocks(surface, i0, i1, nf, options, bank, points, &
+            call compute_pair_blocks(surface, faces, i0, i1, nf, options, bank, points, &
                                      blocks, pair_status, evaluations, dmax, ratio)
             do i = i0, i1
                 do j = 1, nf
@@ -1021,12 +1166,12 @@ contains
         chunk = max(1, 65536/max(1, nf))
     end function
 
-    subroutine compute_pair_blocks(surface, i0, i1, nf, options, bank, points, &
-                                   blocks, pair_status, evaluations, dmax, ratio)
+    subroutine compute_pair_blocks(surface, faces, i0, i1, nf, options, bank, &
+                                   points, blocks, pair_status, evaluations, dmax, ratio)
         !! Pair blocks of sources i0..i1 against all nf targets. Each pair is
         !! independent; the caller accumulates them in a fixed order.
         class(bem_surface_t), intent(in) :: surface
-        integer, intent(in) :: i0, i1, nf
+        integer, intent(in) :: faces(:, :), i0, i1, nf
         type(bem_pair_options_t), intent(in) :: options
         type(rule_bank_t), intent(in) :: bank
         type(point_t), intent(in) :: points(:, :, :)
@@ -1045,8 +1190,8 @@ contains
         !$omp reduction(+:evaluations) reduction(max:dmax,ratio)
         do i = i0, i1
             do j = 1, nf
-                call converge_pair(surface, i, j, options, bank, points(:, i, :), &
-                                   block, pair_report, local_status)
+                call pair_blocks(surface, faces, i, j, options, bank, &
+                                 points(:, i, :), block, pair_report, local_status)
                 blocks(j, i - i0 + 1) = block
                 pair_status(j, i - i0 + 1) = local_status
                 evaluations = evaluations + pair_report%kernel_evaluations
