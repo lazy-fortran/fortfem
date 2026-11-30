@@ -775,12 +775,14 @@ contains
     end subroutine meridian_point_basis_init
 
     subroutine meridian_point_basis(fs, pb, space, t, xi, eta, x, phi, &
-            status, ref)
+            status, ref, grad)
         !! Physical point x and basis fields phi(3, nloc) of the space at the
         !! reference point (xi, eta) of triangle t (local, without the
         !! orientation signs).  With ref, ref(2, nln) returns the reference
         !! RT values (space 2) or Nedelec values (space 1), whose normal and
-        !! tangential traces on an edge are geometry independent.
+        !! tangential traces on an edge are geometry independent.  With grad,
+        !! grad(2, nl0) returns the physical in-plane gradients (d_R, d_Z) of
+        !! the Lagrange basis, as meridian_qgrad does at quadrature points.
         type(meridian_feec_t), intent(in) :: fs
         type(meridian_point_basis_t), intent(in) :: pb
         integer, intent(in) :: space, t
@@ -789,10 +791,11 @@ contains
         real(dp), intent(out) :: phi(:, :)
         integer, intent(out) :: status
         real(dp), intent(out), optional :: ref(:, :)
+        real(dp), intent(out), optional :: grad(:, :)
 
         real(dp), allocatable :: gv(:), gg(:, :), tl(:), tlg(:, :), tn(:, :)
         real(dp), allocatable :: tr(:, :), td(:), dg(:, :), cur(:)
-        real(dp) :: jac(2, 2), det
+        real(dp) :: jac(2, 2), det, jit(2, 2)
         integer :: i, ngeo
 
         ngeo = size(fs%mm%nodes, 2)
@@ -826,6 +829,13 @@ contains
             else
                 ref = tn
             end if
+        end if
+        if (present(grad)) then
+            jit(1, 1) = jac(2, 2)/det
+            jit(2, 1) = -jac(1, 2)/det
+            jit(1, 2) = -jac(2, 1)/det
+            jit(2, 2) = jac(1, 1)/det
+            grad = matmul(jit, tlg)
         end if
         status = 0
     end subroutine meridian_point_basis
