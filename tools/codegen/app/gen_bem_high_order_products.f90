@@ -149,6 +149,7 @@ program gen_bem_high_order_products
         normal_gap*radial_distance/(radial_norm**3), &
         'near-normal peak radial antiderivative')
     call emit_shared_edge_maps()
+    call emit_shared_vertex_map()
     close(unit)
 contains
     subroutine emit_shared_edge_maps()
@@ -220,6 +221,31 @@ contains
             write(suffix,'(i1)') chart
             call emit('bem_edge_chart_'//suffix,names,vars,mapped,outputs,.false.)
         end do
+    end subroutine
+    subroutine emit_shared_vertex_map()
+        ! Common vertex at the origin of {0<=x2<=x1<=1}: the region y1<=x1
+        ! of target (x1,x2) and source (y1,y2); swapping them covers y1>x1.
+        ! The weight xi**3*second cancels the point singularity 1/xi.
+        type(str_t) :: names(4), outputs(5)
+        type(expr_t) :: vars(4), mapped(5), upper
+        integer :: row, column
+        names=[str('xi'),str('first'),str('second'),str('third')]
+        outputs=[str('x1'),str('x2'),str('y1'),str('y2'),str('weight')]
+        do row=1,4
+            vars(row)=sym(chars(names(row)))
+        end do
+        mapped(1)=vars(1); mapped(2)=vars(1)*vars(2)
+        mapped(3)=vars(1)*vars(3); mapped(4)=vars(1)*vars(3)*vars(4)
+        do row=1,3
+            do column=row+1,4
+                upper=diff(mapped(row),vars(column))
+                call prove(upper,'common-vertex Jacobian is lower triangular')
+            end do
+        end do
+        mapped(5)=diff(mapped(1),vars(1))*diff(mapped(2),vars(2))* &
+            diff(mapped(3),vars(3))*diff(mapped(4),vars(4))
+        call prove(mapped(5)-vars(1)**3*vars(3),'common-vertex Jacobian')
+        call emit('bem_vertex_chart',names,vars,mapped,outputs,.false.)
     end subroutine
     subroutine prove(expression,label)
         type(expr_t), intent(in) :: expression

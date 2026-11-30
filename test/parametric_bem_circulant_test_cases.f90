@@ -193,11 +193,11 @@ contains
             do p = 1, size(targets)
                 target = targets(p); source = sources(p)
                 call integrate_parametric_bem_p2_pair(torus, target, source, &
-                                             options, v, k, w, c, pair_report, status)
+                                             options, v, k, w, c, pair_report, status, faces=torus%faces)
                 call record(status == 0, 'direct representative pair converges')
                 if (status /= 0) error stop 1
                 call integrate_parametric_bem_p2_pair(torus, source, target, &
-                                    options, reverse, kr, wr, cr, pair_report, status)
+                                    options, reverse, kr, wr, cr, pair_report, status, faces=torus%faces)
                 call record(status == 0, 'reverse representative pair converges')
                 if (status /= 0) error stop 1
                 call record(relative(.5_dp*(v + transpose(reverse)), &
@@ -218,12 +218,12 @@ contains
                     if (.not. any(td(:, sj) == column_dof)) cycle
                     b = findloc(td(:, sj), column_dof, dim=1)
                     call integrate_parametric_bem_p2_pair(torus, ti, sj, options, &
-                                                     v, k, w, c, pair_report, status)
+                                                     v, k, w, c, pair_report, status, faces=torus%faces)
                     call record(status == 0, 'direct edge-support pair converges')
                     if (status /= 0) error stop 1
                     if (ti == 1) expected_k = expected_k + k(:, b)
                     call integrate_parametric_bem_p2_pair(torus, sj, ti, options, &
-                                           reverse, kr, wr, cr, pair_report, status)
+                                           reverse, kr, wr, cr, pair_report, status, faces=torus%faces)
                     call record(status == 0, 'reverse edge-support pair converges')
                     if (status /= 0) error stop 1
                     expected_w = expected_w + .5_dp*(w(a, b) + wr(b, a))
