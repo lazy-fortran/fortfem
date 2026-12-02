@@ -15,7 +15,6 @@ module tc_predicates
     public :: tc_counterclockwise, tc_incircle
 
     real(dp), parameter :: EPS_TC = 2.0_dp**(-53)
-    real(dp), parameter :: SPLITTER = 134217729.0_dp
     real(dp), parameter :: RESULTERRBOUND = (3.0_dp + 8.0_dp*EPS_TC)*EPS_TC
     real(dp), parameter :: CCWERRBOUND_A = (3.0_dp + 16.0_dp*EPS_TC)*EPS_TC
     real(dp), parameter :: CCWERRBOUND_B = (2.0_dp + 12.0_dp*EPS_TC)*EPS_TC
@@ -297,27 +296,14 @@ contains
     end subroutine two_diff_tail
 
     subroutine two_product(a, b, x, y)
+        !! x + y = a*b exactly. The correctly rounded fma gives the error term
+        !! under any contraction; Dekker's split, abig = c - a with
+        !! c = (2^27 + 1) a, fails once c - a is contracted to an fma.
         real(dp), intent(in) :: a, b
         real(dp), intent(out) :: x, y
-        real(dp) :: ahi, alo, bhi, blo, err1, err2, err3
         x = a*b
-        call split(a, ahi, alo)
-        call split(b, bhi, blo)
-        err1 = x - ahi*bhi
-        err2 = err1 - alo*bhi
-        err3 = err2 - ahi*blo
-        y = alo*blo - err3
+        y = tc_fma(a, b, -x)
     end subroutine two_product
-
-    subroutine split(a, ahi, alo)
-        real(dp), intent(in) :: a
-        real(dp), intent(out) :: ahi, alo
-        real(dp) :: c, abig
-        c = SPLITTER*a
-        abig = c - a
-        ahi = c - abig
-        alo = a - ahi
-    end subroutine split
 
     subroutine two_one_diff(a1, a0, b, x2, x1, x0)
         real(dp), intent(in) :: a1, a0, b
@@ -433,17 +419,9 @@ contains
         real(dp), intent(out) :: h(:)
         integer :: hlen
         real(dp) :: q, sum_, hh, product1, product0, enow
-        real(dp) :: bhi, blo, ahi, alo, err1, err2, err3
         integer :: eindex, hindex
 
-        call split(b, bhi, blo)
-        product1 = e(1)*b
-        call split(e(1), ahi, alo)
-        err1 = product1 - ahi*bhi
-        err2 = err1 - alo*bhi
-        err3 = err2 - ahi*blo
-        hh = alo*blo - err3
-        q = product1
+        call two_product(e(1), b, q, hh)
         hindex = 0
         if (hh /= 0.0_dp) then
             hindex = hindex + 1
@@ -451,12 +429,7 @@ contains
         end if
         do eindex = 2, elen
             enow = e(eindex)
-            product1 = enow*b
-            call split(enow, ahi, alo)
-            err1 = product1 - ahi*bhi
-            err2 = err1 - alo*bhi
-            err3 = err2 - ahi*blo
-            product0 = alo*blo - err3
+            call two_product(enow, b, product1, product0)
             call two_sum(q, product0, sum_, hh)
             if (hh /= 0.0_dp) then
                 hindex = hindex + 1
