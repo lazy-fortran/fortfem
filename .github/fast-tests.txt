@@ -1,5 +1,5 @@
 # Independent form, interval and RT gates that the merge queue tests on every
-# entry; the nightly coverage and runtime-check jobs reuse this selection.
+# entry.
 test_exterior_harmonic_fields
 test_exterior_harmonic_energy
 test_harmonic_field_energy
