@@ -1,9 +1,9 @@
 name: Deploy Documentation to GitHub Pages
 
 on:
-  # Generate the physical gallery from the exact commit being published.
-  push:
-    branches: [main]
+  # The gallery build takes about 45 min, so it runs per release, not per push.
+  release:
+    types: [published]
   workflow_dispatch:
 
 env:
