@@ -58,6 +58,14 @@ set_target_properties(fortfem_triangle_compat PROPERTIES
 target_include_directories(fortfem_triangle_compat PUBLIC
     $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/triangle_compat_modules>
     $<INSTALL_INTERFACE:${CMAKE_INSTALL_INCLUDEDIR}/fortfem>)
+# The predicates take their product error terms from fma; contracting the
+# remaining a*b + c would still move the fast-path values that the Triangle
+# oracle reproduces bit for bit.
+if(CMAKE_Fortran_COMPILER_ID MATCHES "^(GNU|LLVMFlang|Flang)$")
+    target_compile_options(fortfem_triangle_compat PRIVATE -ffp-contract=off)
+elseif(CMAKE_Fortran_COMPILER_ID MATCHES "^Intel")
+    target_compile_options(fortfem_triangle_compat PRIVATE -fp-model=precise)
+endif()
 
 if(FORTFEM_TRIANGLE_COMPAT_ONLY)
     return()
