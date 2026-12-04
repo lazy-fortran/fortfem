@@ -10,7 +10,7 @@ program test_toroidal_mode_nystrom
     use fortfem_toroidal_mode_kernel, only: tm_green_gradient
     use fortfem_toroidal_mode_nystrom, only: toroidal_mode_nystrom_t, &
         toroidal_mode_nystrom_build, toroidal_mode_nystrom_exterior_neumann, &
-        toroidal_mode_nystrom_surface_gradient, TMNYS_OK
+        toroidal_mode_nystrom_surface_gradient, toroidal_mode_nystrom_solve, TMNYS_OK
     implicit none
     real(dp), parameter :: pi = acos(-1.0_dp)
     real(dp) :: e(2), g(2)
@@ -31,8 +31,38 @@ program test_toroidal_mode_nystrom
     call solve(1, 64, -1, e(1), g(1))
     write (*, '(a,2es10.2)') 'mode 1, clockwise curve: u, gradient error ', e(1), g(1)
     if (e(1) > 5.0e-9_dp .or. g(1) > 3.0e-6_dp) error stop 'clockwise curve'
+    call solve_residuals(e(1), e(2))
+    write (*, '(a,2es10.2)') 'solve and transposed solve residuals ', e
+    if (maxval(e) > 1.0e-13_dp) error stop 'solve residual'
     write (*, '(a)') 'toroidal-mode Nystrom exterior Neumann PASS'
 contains
+    subroutine solve_residuals(rn, rt)
+        ! A x = b and A^T y = b with A = 1/2 - K must hold to rounding;
+        ! the two differ since K is not symmetric.
+        real(dp), intent(out) :: rn, rt
+        integer, parameter :: nt = 48
+        type(toroidal_mode_nystrom_t) :: op
+        real(dp) :: rz(2, nt), b(nt, 2), x(nt, 2), y(nt, 2), a(nt, nt), th
+        integer :: i, st
+        do i = 1, nt
+            th = 2*pi*(i - 1)/nt
+            rz(:, i) = [3 + cos(th + 0.3_dp*sin(th)), 1.4_dp*sin(th)]
+            b(i, :) = [cos(3*th) + 0.2_dp, sin(th)*exp(cos(th))]
+        end do
+        call toroidal_mode_nystrom_build(op, rz, 2, st)
+        if (st /= TMNYS_OK) error stop 'build'
+        a = -op%double
+        do i = 1, nt
+            a(i, i) = a(i, i) + 0.5_dp
+        end do
+        call toroidal_mode_nystrom_solve(op, b, x, st)
+        if (st /= TMNYS_OK) error stop 'solve'
+        call toroidal_mode_nystrom_solve(op, b, y, st, transposed=.true.)
+        if (st /= TMNYS_OK) error stop 'transposed solve'
+        rn = maxval(abs(matmul(a, x) - b))/maxval(abs(b))
+        rt = maxval(abs(matmul(transpose(a), y) - b))/maxval(abs(b))
+        if (maxval(abs(x - y)) < 1.0e-6_dp*maxval(abs(x))) error stop 'K symmetric'
+    end subroutine
     subroutine solve(n, nt, orientation, err, gerr)
         integer, intent(in) :: n, nt, orientation
         real(dp), intent(out) :: err, gerr
