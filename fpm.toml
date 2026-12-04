@@ -93,26 +93,30 @@ implicit-typing = false
 implicit-external = false
 source-form = "free"
 
-[extra.ford]
+[extra.fdoc]
 project = "FortFEM"
-summary = "A modern Fortran finite element library"
-version = "0.1.0"
-email = "albert@tugraz.at"
+summary = "Finite-element and boundary-element methods in modern Fortran"
+author = "Christopher Albert"
 github = "https://github.com/lazy-fortran/fortfem"
 website = "https://lazy-fortran.github.io/fortfem/"
 license = "MIT"
 src_dir = "src"
+include = ["include"]
+page_dir = "doc/pages"
+media_dir = "build/doc-media"
 output_dir = "build/doc"
-page_dir = "doc"
-graph_maxnodes = 32
-graph_maxdepth = 4
-source = true
-proc_internals = true
+front_page_file = "README.md"
 sort = "permission-alpha"
-print_creation_date = true
-creation_date = "%Y-%m-%d %H:%M %z"
-css = "doc/fortfem.css"
-md_extensions = ["markdown.extensions.toc", "markdown.extensions.smarty", "markdown.extensions.fenced_code", "markdown.extensions.codehilite"]
+
+[extra.fo.doc]
+examples = [
+    "simple_poisson",
+    "mixed_poisson",
+    "anisotropic_tensor_diffusion",
+    "curl_curl",
+    "laplace_exterior_bem_circle",
+    "mixed_acoustic_wave",
+]
 
 [dependencies]
 openmp = "*"

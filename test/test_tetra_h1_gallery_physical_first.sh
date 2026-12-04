@@ -21,8 +21,4 @@ test "${#stages[@]}" -eq 2
 test "${stages[0]}" = physical_solution
 test "${stages[1]}" = diagnostics
 
-primary_name=$(awk '$1 == "tetra_h1_poisson" {print $2}' \
-    "$repository_dir/doc/examples/primary_plots.txt")
-test "$primary_name" = tetra_h1_poisson_solution_3d.png
-
 echo "tetrahedral H1 gallery emits physical solution before diagnostics"

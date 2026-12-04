@@ -24,10 +24,6 @@ test "${#stages[@]}" -eq 2
 test "${stages[0]}" = physical_solution
 test "${stages[1]}" = diagnostics
 
-primary_name=$(awk '$1 == "circular_dtn_modes" {print $2}' \
-    "$repository_dir/doc/examples/primary_plots.txt")
-test "$primary_name" = circular_dtn_field_2d.png
-
 # The ninth boundary harmonic is deliberately truncated by the retained mode
 # set.  Check that independent analytical value in addition to plot staging.
 python3 - "$log_file" <<'PY'

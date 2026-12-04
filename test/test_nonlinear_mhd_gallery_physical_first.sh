@@ -14,10 +14,6 @@ test "${stages[0]}" = "physical_solution"
 test "${stages[1]}" = "branch_diagnostics"
 test "${stages[2]}" = "ledger_diagnostics"
 
-primary_name=$(awk '$1 == "nonlinear_resistive_mhd_gallery" {print $2}' \
-    "$repository_dir/doc/examples/primary_plots.txt")
-test "$primary_name" = "island_wall_solution_1d.png"
-test -s "$output_directory/$primary_name"
 test -s "$output_directory/island_wall_continuation.csv"
 test -s "$output_directory/benchmark.json"
 

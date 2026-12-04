@@ -1,10 +1,9 @@
 module fortfem_boundary
-    !! Direct boundary-facing facade.
+    !! Boundary geometry and open-boundary operators.
     !!
-    !! Mesh boundary geometry remains available here for compatibility.  The
-    !! open-boundary primitives are re-exported from their canonical modules
-    !! so clients can depend on this small boundary surface without importing
-    !! the umbrella ``fortfem_api`` (or any parity/comparison implementation).
+    !! Covers Dirichlet-to-Neumann maps, perfectly matched layers and Laplace,
+    !! Helmholtz and Maxwell boundary-element operators. Re-exports the
+    !! implementing modules and does not depend on `fortfem_api`.
     use fortfem_boundary_types, only: boundary_t
     use fortfem_boundary_operator_contract, only: &
         BOUNDARY_OPERATOR_BACKEND_BEM, &

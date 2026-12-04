@@ -25,9 +25,5 @@ test "${#stages[@]}" -eq 2
 test "${stages[0]}" = physical_solution
 test "${stages[1]}" = diagnostics
 
-primary_name=$(awk '$1 == "mixed_wave_3d_structure" {print $2}' \
-    "$repository_dir/doc/examples/primary_plots.txt")
-test "$primary_name" = mixed_wave_3d_trajectory_3d.png
-
 grep -Fq "mixed_wave_3d_trajectory_3d.png" "$output_directory/benchmark.csv"
 echo "3D mixed-wave gallery emits the physical trajectory before diagnostics"

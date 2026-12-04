@@ -157,7 +157,7 @@ contains
         call plot_title(trim(title_text))
         call xlabel("x")
         call ylabel("y")
-        call pcolormesh(x_grid, y_grid, z_grid, colormap=trim(cmap))
+        call pcolormesh(x_grid, y_grid, z_grid, cmap=trim(cmap))
 
         if (.not. allocated(uh%space%mesh%data%edges)) then
             call uh%space%mesh%data%build_connectivity()

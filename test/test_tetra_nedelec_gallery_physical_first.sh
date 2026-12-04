@@ -22,15 +22,6 @@ test "${#stages[@]}" -eq 2
 test "${stages[0]}" = physical_solution
 test "${stages[1]}" = diagnostics
 
-primary_name=$(awk '$1 == "tetra_nedelec_p_convergence" {print $2}' \
-    "$repository_dir/doc/examples/primary_plots.txt")
-test "$primary_name" = nedelec_field_3d.png
-
-# The primary artifact must be a rendered image and must not be the diagnostic
-# convergence curve that is emitted last by the example.
-test "$(file -b "$output_directory/$primary_name" | cut -d' ' -f1)" = PNG
-test "$primary_name" != p_convergence_1d.png
-
 # Check the physical data independently of the rendered PNG.  A scalar-only
 # plot can pass the image checks while silently dropping the vector components.
 python3 - "$output_directory/nedelec_field_slice_2d.csv" <<'PY'

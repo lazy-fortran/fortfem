@@ -1,10 +1,7 @@
 module fortfem_core
-    !! Small canonical facade for foundational topology and geometry.
+    !! Meshes, topology, geometry, function spaces and boundary-condition types.
     !!
-    !! This module deliberately re-exports existing implementations instead of
-    !! wrapping or duplicating them.  The broader `fortfem_api` remains
-    !! available for compatibility; new clients can depend on this low-risk
-    !! core surface without importing application-specific operators.
+    !! Re-exports the implementing modules and does not depend on `fortfem_api`.
     use fortfem_cell_complex, only: &
         cell_complex_betti_numbers, cell_complex_cocycle_basis, &
         cell_complex_cohomology_cocycle_basis, cell_complex_cycle_basis, &
