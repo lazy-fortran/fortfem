@@ -34,6 +34,7 @@ module fortfem_toroidal_nystrom
     public :: toroidal_nystrom_t, toroidal_nystrom_build
     public :: toroidal_nystrom_exterior_neumann, toroidal_nystrom_surface_gradient
     public :: toroidal_nystrom_exterior_dirichlet, toroidal_nystrom_dirichlet_to_neumann
+    public :: toroidal_nystrom_periodic_derivative
     public :: TNYS_OK, TNYS_BAD_INPUT, TNYS_SINGULAR
 
     integer, parameter :: TNYS_OK = 0, TNYS_BAD_INPUT = 1, TNYS_SINGULAR = 2
@@ -352,6 +353,13 @@ contains
         end do
         status = TNYS_OK
     end subroutine
+
+    function toroidal_nystrom_periodic_derivative(n) result(d)
+        ! periodic_derivative for the grids of other modules
+        integer, intent(in) :: n
+        real(dp) :: d(n, n)
+        d = periodic_derivative(n)
+    end function
 
     function periodic_derivative(n) result(d)
         ! Spectral derivative on n equispaced points of [0, 2 pi): entries
