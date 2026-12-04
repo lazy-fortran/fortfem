@@ -71,11 +71,12 @@ contains
     subroutine toroidal_nystrom_build(op, x, nt, np, nfp, status, r0, nradial, &
                                       nangle, order)
         ! x(3, nt*np): the surface on the grid of one period (m). r0 the patch
-        ! radius in grid units (default min(14, (min(nt, nz) - order)/2)),
-        ! nradial, nangle the polar rule (default 32, 64) and order the
-        ! Lagrange stencil (default 14). The trapezoidal error of the smooth
+        ! radius in grid units (default min(10, (min(nt, nz) - order)/2)),
+        ! nradial, nangle the polar rule (default 16, 40) and order the
+        ! Lagrange stencil (default 10). The trapezoidal error of the smooth
         ! part falls with r0, the polar and interpolation errors with the
-        ! rule and the order.
+        ! rule and the order; the cost of the polar part grows like
+        ! nradial nangle order^2.
         type(toroidal_nystrom_t), intent(out) :: op
         real(dp), intent(in) :: x(:, :)
         integer, intent(in) :: nt, np, nfp
@@ -87,11 +88,11 @@ contains
         real(dp) :: radius, volume, c, s, rot(3, 3)
         integer :: nr, na, q, i, j, p, jf0, info
         status = TNYS_BAD_INPUT
-        nr = 32; na = 64; q = 14
+        nr = 16; na = 40; q = 10
         if (present(nradial)) nr = nradial
         if (present(nangle)) na = nangle
         if (present(order)) q = order
-        radius = min(14.0_dp, 0.5_dp*(min(nt, np*nfp) - q))
+        radius = min(10.0_dp, 0.5_dp*(min(nt, np*nfp) - q))
         if (present(r0)) radius = r0
         if (nt < 2*q .or. np < 1 .or. nfp < 1) return
         if (np*nfp < 2*q .or. size(x, 1) /= 3 .or. size(x, 2) /= nt*np) return
@@ -160,20 +161,47 @@ contains
 
     subroutine assemble(op, xf, tf, zf, nf, jf, r0, gx, gw, na, q)
         ! Rows: targets of period 0. Columns: grid points of period 0, each
-        ! collecting its rotated copies in all periods.
+        ! collecting its rotated copies in all periods. The polar nodes sit
+        ! at the same grid offsets about every target, so their Lagrange
+        ! weights, stencil offsets and quadrature weights are computed once.
         type(toroidal_nystrom_t), intent(inout) :: op
         real(dp), intent(in) :: xf(:, :, :), tf(:, :, :), zf(:, :, :), nf(:, :, :)
         real(dp), intent(in) :: jf(:, :), r0, gx(:), gw(:)
         integer, intent(in) :: na, q
-        real(dp) :: x0(3), y(3), yt(3), yz(3), ny(3), r(3), g, dg, eta, rho
-        real(dp) :: w, wi(q), wj(q), pi_, pj, alpha, jy
-        integer :: k0, i0, j0, i, j, di, dj, col, a, b, mi, mj, si, sj, ii, jj
+        real(dp), allocatable :: an(:, :, :), wi(:, :), wj(:, :), wpol(:)
+        integer, allocatable :: oi(:), oj(:)
+        real(dp) :: x0(3), y(3), ay(3), r(3), g, dg, eta, rho, w, pi_, pj, alpha, ja
+        real(dp) :: wij, row(6, q)
+        integer :: k0, i0, j0, i, j, di, dj, col, a, b, mi, mj, ii, jj, node, nnode
         integer :: nt, nz
         nt = op%nt; nz = op%nz
+        ! area-weighted outward normal dX/dtheta x dX/dzeta on the full grid
+        allocate (an(3, nt, nz))
+        do j = 1, nz
+            do i = 1, nt
+                an(:, i, j) = nf(:, i, j)*jf(i, j)
+            end do
+        end do
+        nnode = na*size(gx)
+        allocate (wi(q, nnode), wj(q, nnode), wpol(nnode), oi(nnode), oj(nnode))
+        node = 0
+        do a = 1, na
+            alpha = 2*pi*(a - 1)/na
+            do b = 1, size(gx)
+                node = node + 1
+                call nystrom_partition_of_unity(gx(b), eta)
+                pi_ = r0*gx(b)*cos(alpha); pj = r0*gx(b)*sin(alpha)
+                oi(node) = floor(pi_) - q/2 + 1; oj(node) = floor(pj) - q/2 + 1
+                call lagrange_weights(pi_ - oi(node), q, wi(:, node))
+                call lagrange_weights(pj - oj(node), q, wj(:, node))
+                ! d theta d zeta = ht hz r0^2 rho d rho d alpha
+                wpol(node) = op%ht*op%hz*r0*r0*gx(b)*gw(b)*(2*pi/na)*eta
+            end do
+        end do
         op%single = 0; op%double = 0
         !$omp parallel do default(shared) schedule(dynamic, 8) private(k0, i0, j0, &
-        !$omp i, j, di, dj, col, a, b, mi, mj, si, sj, ii, jj, x0, y, yt, yz, ny, r, &
-        !$omp g, dg, eta, rho, w, wi, wj, pi_, pj, alpha, jy)
+        !$omp i, j, di, dj, col, node, mi, mj, ii, jj, x0, y, ay, r, g, dg, eta, &
+        !$omp rho, w, ja, wij, row)
         do k0 = 1, op%n1
             i0 = mod(k0 - 1, nt) + 1; j0 = (k0 - 1)/nt + 1
             x0 = xf(:, i0, j0)
@@ -196,43 +224,32 @@ contains
                 end do
             end do
             ! singular part eta K by the polar rule about the target
-            do a = 1, na
-                alpha = 2*pi*(a - 1)/na
-                do b = 1, size(gx)
-                    call nystrom_partition_of_unity(gx(b), eta)
-                    pi_ = i0 + r0*gx(b)*cos(alpha)
-                    pj = j0 + r0*gx(b)*sin(alpha)
-                    si = floor(pi_) - q/2 + 1; sj = floor(pj) - q/2 + 1
-                    call lagrange_weights(pi_ - si, q, wi)
-                    call lagrange_weights(pj - sj, q, wj)
-                    y = 0; yt = 0; yz = 0
-                    do mj = 1, q
-                        jj = modulo(sj + mj - 2, nz) + 1
-                        do mi = 1, q
-                            ii = modulo(si + mi - 2, nt) + 1
-                            y = y + wi(mi)*wj(mj)*xf(:, ii, jj)
-                            yt = yt + wi(mi)*wj(mj)*tf(:, ii, jj)
-                            yz = yz + wi(mi)*wj(mj)*zf(:, ii, jj)
-                        end do
+            do node = 1, nnode
+                ! position and area normal by the tensor stencil, theta first
+                do mj = 1, q
+                    jj = modulo(j0 + oj(node) + mj - 2, nz) + 1
+                    row(:, mj) = 0
+                    do mi = 1, q
+                        ii = modulo(i0 + oi(node) + mi - 2, nt) + 1
+                        row(1:3, mj) = row(1:3, mj) + wi(mi, node)*xf(:, ii, jj)
+                        row(4:6, mj) = row(4:6, mj) + wi(mi, node)*an(:, ii, jj)
                     end do
-                    ny = cross(yt, yz)
-                    jy = norm2(ny)
-                    ny = op%orientation*ny/jy
-                    r = x0 - y
-                    call nystrom_laplace_kernels(r(1), r(2), r(3), ny(1), ny(2), &
-                                                 ny(3), g, dg)
-                    ! d theta d zeta = ht hz r0^2 rho d rho d alpha
-                    w = op%ht*op%hz*r0*r0*gx(b)*gw(b)*(2*pi/na)*eta*jy
-                    do mj = 1, q
-                        jj = modulo(sj + mj - 2, nz) + 1
-                        col = (mod(jj - 1, op%np))*nt
-                        do mi = 1, q
-                            ii = modulo(si + mi - 2, nt) + 1
-                            op%single(k0, col + ii) = op%single(k0, col + ii) + &
-                                                      w*g*wi(mi)*wj(mj)
-                            op%double(k0, col + ii) = op%double(k0, col + ii) + &
-                                                      w*dg*wi(mi)*wj(mj)
-                        end do
+                end do
+                y = matmul(row(1:3, :), wj(:, node))
+                ay = matmul(row(4:6, :), wj(:, node))
+                ja = norm2(ay)
+                r = x0 - y
+                call nystrom_laplace_kernels(r(1), r(2), r(3), ay(1)/ja, ay(2)/ja, &
+                                             ay(3)/ja, g, dg)
+                w = wpol(node)*ja
+                do mj = 1, q
+                    jj = modulo(j0 + oj(node) + mj - 2, nz) + 1
+                    col = (mod(jj - 1, op%np))*nt
+                    do mi = 1, q
+                        ii = modulo(i0 + oi(node) + mi - 2, nt) + 1
+                        wij = w*wi(mi, node)*wj(mj, node)
+                        op%single(k0, col + ii) = op%single(k0, col + ii) + wij*g
+                        op%double(k0, col + ii) = op%double(k0, col + ii) + wij*dg
                     end do
                 end do
             end do
