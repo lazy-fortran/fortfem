@@ -77,6 +77,7 @@ program gen_toroidal_nystrom_products
     call emit('nystrom_partition_of_unity', [str('rho')], [eta], [str('eta')])
     call emit('nystrom_layer_entries', anames, [se, de], [str('s'), str('d')])
     call emit_jvp('nystrom_layer_entries', anames, av, [se, de], [str('s'), str('d')])
+    call emit_gradient('nystrom_layer_entries', anames, av, [se, de], [str('s'), str('d')])
     call emit('nystrom_surface_gradient_point', gnames, grad, &
               [str('gx'), str('gy'), str('gz')])
     call emit_jvp('nystrom_surface_gradient_point', gnames, w, grad, &
@@ -139,6 +140,46 @@ contains
         spec%pure_procedure = .true.
         spec%args = [args, dot_args]
         spec%outputs = dot_outputs
+        code = chars(emit_kernel(derivatives, spec))
+        write (unit, '(a)') code(:len(code) - 1)
+    end subroutine
+    subroutine emit_gradient(name, args, variables, roots, outputs)
+        ! Gradient of the leaf: outputs <output>_<arg> = d output / d arg, so
+        ! that tangents along many directions become one matrix product; its
+        ! contraction with symbolic directions is proved equal to the tangent.
+        character(*), intent(in) :: name
+        type(str_t), intent(in) :: args(:), outputs(:)
+        type(expr_t), intent(in) :: variables(:), roots(:)
+        type(kernel_spec_t) :: spec
+        type(expr_t) :: directions(size(variables)), tangent(size(roots))
+        type(expr_t) :: derivatives(size(roots)*size(variables)), contraction
+        type(str_t) :: names(size(roots)*size(variables))
+        character(:), allocatable :: code
+        integer :: k, l
+        do k = 1, size(args)
+            directions(k) = sym(chars(args(k))//'_dot')
+        end do
+        tangent = jvp(roots, variables, directions)
+        do l = 1, size(roots)
+            contraction = tangent(l)
+            do k = 1, size(variables)
+                derivatives(k + (l - 1)*size(variables)) = diff(roots(l), variables(k))
+                names(k + (l - 1)*size(variables)) = &
+                    str(chars(outputs(l))//'_'//chars(args(k)))
+                contraction = contraction - &
+                              derivatives(k + (l - 1)*size(variables))*directions(k)
+            end do
+            call prove(contraction, name//' gradient against its tangent')
+        end do
+        spec%name = str(name//'_gradient')
+        spec%module_name = str('fortfem_generated_'//name//'_gradient')
+        spec%generator = str('gen_toroidal_nystrom_products')
+        spec%generator_revision = str(fortsym_revision())
+        spec%regenerate_command = str('cd tools/codegen && ./generate.sh')
+        spec%mode = KERNEL_SUBROUTINE
+        spec%pure_procedure = .true.
+        spec%args = args
+        spec%outputs = names
         code = chars(emit_kernel(derivatives, spec))
         write (unit, '(a)') code(:len(code) - 1)
     end subroutine

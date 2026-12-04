@@ -30,6 +30,8 @@ module fortfem_toroidal_nystrom
     use fortfem_generated_nystrom_partition_of_unity, only: &
         nystrom_partition_of_unity
     use fortfem_generated_nystrom_layer_entries_jvp, only: nystrom_layer_entries_jvp
+    use fortfem_generated_nystrom_layer_entries_gradient, only: &
+        nystrom_layer_entries_gradient
     use fortfem_generated_nystrom_surface_gradient_point, only: &
         nystrom_surface_gradient_point
     use fortfem_generated_nystrom_surface_gradient_point_jvp, only: &
@@ -41,6 +43,7 @@ module fortfem_toroidal_nystrom
     public :: toroidal_nystrom_exterior_dirichlet, toroidal_nystrom_dirichlet_to_neumann
     public :: toroidal_nystrom_periodic_derivative
     public :: toroidal_nystrom_solve, toroidal_nystrom_operator_jvp
+    public :: toroidal_nystrom_solve_many, toroidal_nystrom_operator_jvp_many
     public :: toroidal_nystrom_surface_gradient_jvp
     public :: TNYS_OK, TNYS_BAD_INPUT, TNYS_SINGULAR
 
@@ -63,6 +66,13 @@ module fortfem_toroidal_nystrom
             real(dp), intent(inout) :: b(ldb, *)
             integer, intent(out) :: info
         end subroutine dgetrs
+        subroutine dgemm(transa, transb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc)
+            import :: dp
+            character, intent(in) :: transa, transb
+            integer, intent(in) :: m, n, k, lda, ldb, ldc
+            real(dp), intent(in) :: alpha, beta, a(lda, *), b(ldb, *)
+            real(dp), intent(inout) :: c(ldc, *)
+        end subroutine dgemm
     end interface
 
     type :: toroidal_nystrom_t
@@ -474,6 +484,166 @@ contains
         end do
         !$omp end parallel do
         status = TNYS_OK
+    end subroutine
+
+    subroutine toroidal_nystrom_solve_many(op, rhs, x, status)
+        ! x(:, k) = (1/2 - K)^-1 rhs(:, k) for all columns at once.
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: rhs(:, :)
+        real(dp), intent(out) :: x(:, :)
+        integer, intent(out) :: status
+        integer :: info
+        status = TNYS_BAD_INPUT
+        if (.not. allocated(op%factors)) return
+        if (size(rhs, 1) /= op%n1 .or. any(shape(x) /= shape(rhs))) return
+        x = rhs
+        call dgetrs('N', op%n1, size(x, 2), op%factors, op%n1, op%pivots, x, op%n1, info)
+        status = TNYS_SINGULAR
+        if (info /= 0) return
+        status = TNYS_OK
+    end subroutine
+
+    subroutine toroidal_nystrom_operator_jvp_many(op, xdot, v, w, sv, kw, status)
+        ! toroidal_nystrom_operator_jvp along the m displacements xdot(3, n1, m)
+        ! at once: sv(:, k) = (dS . xdot(:, :, k)) v, kw(:, k) = (dK . xdot(:, :, k)) w.
+        ! The entries are linear in the tangents of r and A, so per target
+        ! their gradients are gathered on the full torus, folded into one
+        ! period by the period rotations (the displacement and the area-normal
+        ! tangent of period p are R_p times those of the first period) and
+        ! applied to all directions in one matrix product.
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: xdot(:, :, :), v(:), w(:)
+        real(dp), intent(out) :: sv(:, :), kw(:, :)
+        integer, intent(out) :: status
+        integer, parameter :: nb = 16
+        real(dp), allocatable :: d(:, :, :), df(:, :, :), adot(:, :, :)
+        real(dp), allocatable :: cs(:, :, :), ck(:, :, :), fs(:, :, :), fk(:, :, :)
+        real(dp), allocatable :: os(:, :), ok(:, :)
+        real(dp) :: rot(3, 3, op%nfp), x0(3), y(3), ay(3), r(3), row(6, op%q)
+        real(dp) :: gs(6), gd(6), ts(3), tk(3), eta, rho, a, b, c, s, vs, ws, wq
+        integer :: m, k, b0, nbb, t, k0, i0, j0, i, j, di, dj, col, node, mi, mj
+        integer :: ii, jj, nt, nz, q, p, jl, l
+        status = TNYS_BAD_INPUT
+        if (.not. allocated(op%af)) return
+        m = size(xdot, 3)
+        if (size(xdot, 1) /= 3 .or. size(xdot, 2) /= op%n1) return
+        if (size(v) /= op%n1 .or. size(w) /= op%n1) return
+        if (any(shape(sv) /= [op%n1, m]) .or. any(shape(kw) /= [op%n1, m])) return
+        nt = op%nt; nz = op%nz; q = op%q
+        do p = 1, op%nfp
+            c = cos(2*pi*(p - 1)/op%nfp); s = sin(2*pi*(p - 1)/op%nfp)
+            rot(:, :, p) = reshape([c, s, 0.0_dp, -s, c, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp], &
+                                   [3, 3])
+        end do
+        allocate (d(6, op%n1, m))
+        do k = 1, m
+            call full_turn_shape(op, xdot(:, :, k), df, adot)
+            d(1:3, :, k) = xdot(:, :, k)
+            d(4:6, :, k) = reshape(adot(:, :, 1:op%np), [3, op%n1])
+        end do
+        !$omp parallel default(shared) private(cs, ck, fs, fk, os, ok, b0, nbb, t, k0, i0, j0, &
+        !$omp i, j, di, dj, col, node, mi, mj, ii, jj, p, jl, l, x0, y, ay, r, row, gs, &
+        !$omp gd, ts, tk, eta, rho, a, b, vs, ws, wq)
+        allocate (cs(6, op%n1, nb), ck(6, op%n1, nb), fs(6, nt, nz), fk(6, nt, nz))
+        allocate (os(nb, m), ok(nb, m))
+        !$omp do schedule(dynamic, 1)
+        do b0 = 1, op%n1, nb
+            nbb = min(nb, op%n1 - b0 + 1)
+            cs = 0; ck = 0
+            do t = 1, nbb
+                k0 = b0 + t - 1
+                i0 = mod(k0 - 1, nt) + 1; j0 = (k0 - 1)/nt + 1
+                x0 = op%xf(:, i0, j0)
+                fs = 0; fk = 0; ts = 0; tk = 0
+                do j = 1, nz
+                    dj = wrap(j - j0, nz)
+                    col = (mod(j - 1, op%np))*nt
+                    do i = 1, nt
+                        di = wrap(i - i0, nt)
+                        rho = sqrt(real(di*di + dj*dj, dp))/op%r0
+                        eta = 0
+                        if (rho < 1) call nystrom_partition_of_unity(rho, eta)
+                        if (eta >= 1) cycle
+                        r = x0 - op%xf(:, i, j)
+                        call layer_gradient(r, op%af(:, i, j), gs, gd)
+                        a = (1 - eta)*op%ht*op%hz*v(col + i)
+                        b = (1 - eta)*op%ht*op%hz*w(col + i)
+                        ts = ts + a*gs(1:3); tk = tk + b*gd(1:3)
+                        fs(1:3, i, j) = fs(1:3, i, j) - a*gs(1:3)
+                        fs(4:6, i, j) = fs(4:6, i, j) + a*gs(4:6)
+                        fk(1:3, i, j) = fk(1:3, i, j) - b*gd(1:3)
+                        fk(4:6, i, j) = fk(4:6, i, j) + b*gd(4:6)
+                    end do
+                end do
+                do node = 1, size(op%wpol)
+                    do mj = 1, q
+                        jj = modulo(j0 + op%oj(node) + mj - 2, nz) + 1
+                        row(:, mj) = 0
+                        do mi = 1, q
+                            ii = modulo(i0 + op%oi(node) + mi - 2, nt) + 1
+                            row(1:3, mj) = row(1:3, mj) + op%wi(mi, node)*op%xf(:, ii, jj)
+                            row(4:6, mj) = row(4:6, mj) + op%wi(mi, node)*op%af(:, ii, jj)
+                        end do
+                    end do
+                    y = matmul(row(1:3, :), op%wj(:, node))
+                    ay = matmul(row(4:6, :), op%wj(:, node))
+                    call layer_gradient(x0 - y, ay, gs, gd)
+                    vs = 0; ws = 0
+                    do mj = 1, q
+                        jj = modulo(j0 + op%oj(node) + mj - 2, nz) + 1
+                        col = (mod(jj - 1, op%np))*nt
+                        do mi = 1, q
+                            ii = modulo(i0 + op%oi(node) + mi - 2, nt) + 1
+                            vs = vs + op%wi(mi, node)*op%wj(mj, node)*v(col + ii)
+                            ws = ws + op%wi(mi, node)*op%wj(mj, node)*w(col + ii)
+                        end do
+                    end do
+                    a = op%wpol(node)*vs; b = op%wpol(node)*ws
+                    ts = ts + a*gs(1:3); tk = tk + b*gd(1:3)
+                    do mj = 1, q
+                        jj = modulo(j0 + op%oj(node) + mj - 2, nz) + 1
+                        do mi = 1, q
+                            ii = modulo(i0 + op%oi(node) + mi - 2, nt) + 1
+                            wq = op%wi(mi, node)*op%wj(mj, node)
+                            fs(1:3, ii, jj) = fs(1:3, ii, jj) - wq*a*gs(1:3)
+                            fs(4:6, ii, jj) = fs(4:6, ii, jj) + wq*a*gs(4:6)
+                            fk(1:3, ii, jj) = fk(1:3, ii, jj) - wq*b*gd(1:3)
+                            fk(4:6, ii, jj) = fk(4:6, ii, jj) + wq*b*gd(4:6)
+                        end do
+                    end do
+                end do
+                fs(1:3, i0, j0) = fs(1:3, i0, j0) + ts
+                fk(1:3, i0, j0) = fk(1:3, i0, j0) + tk
+                do j = 1, nz
+                    p = (j - 1)/op%np + 1; jl = mod(j - 1, op%np)
+                    do i = 1, nt
+                        l = i + jl*nt
+                        cs(1:3, l, t) = cs(1:3, l, t) + matmul(fs(1:3, i, j), rot(:, :, p))
+                        cs(4:6, l, t) = cs(4:6, l, t) + matmul(fs(4:6, i, j), rot(:, :, p))
+                        ck(1:3, l, t) = ck(1:3, l, t) + matmul(fk(1:3, i, j), rot(:, :, p))
+                        ck(4:6, l, t) = ck(4:6, l, t) + matmul(fk(4:6, i, j), rot(:, :, p))
+                    end do
+                end do
+            end do
+            call dgemm('T', 'N', nbb, m, 6*op%n1, 1.0_dp, cs, 6*op%n1, d, 6*op%n1, &
+                       0.0_dp, os, nb)
+            call dgemm('T', 'N', nbb, m, 6*op%n1, 1.0_dp, ck, 6*op%n1, d, 6*op%n1, &
+                       0.0_dp, ok, nb)
+            sv(b0:b0 + nbb - 1, :) = os(1:nbb, :)
+            kw(b0:b0 + nbb - 1, :) = ok(1:nbb, :)
+        end do
+        !$omp end do
+        !$omp end parallel
+        status = TNYS_OK
+    end subroutine
+
+    pure subroutine layer_gradient(r, av, gs, gd)
+        ! gradients of the single- and double-layer entries in (r, A)
+        real(dp), intent(in) :: r(3), av(3)
+        real(dp), intent(out) :: gs(6), gd(6)
+        call nystrom_layer_entries_gradient(r(1), r(2), r(3), av(1), av(2), av(3), &
+            gs(1), gs(2), gs(3), gs(4), gs(5), gs(6), gd(1), gd(2), gd(3), gd(4), &
+            gd(5), gd(6))
     end subroutine
 
     subroutine toroidal_nystrom_surface_gradient_jvp(op, u, udot, xdot, gdot, status)
