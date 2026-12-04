@@ -6,29 +6,36 @@ program test_toroidal_nystrom_slow
     ! tangential part of grad u.
     use fortfem_kinds, only: dp
     use fortfem_toroidal_nystrom, only: toroidal_nystrom_t, toroidal_nystrom_build, &
-        toroidal_nystrom_exterior_neumann, toroidal_nystrom_surface_gradient, TNYS_OK
+        toroidal_nystrom_exterior_neumann, toroidal_nystrom_surface_gradient, &
+        toroidal_nystrom_exterior_dirichlet, TNYS_OK
     implicit none
     real(dp), parameter :: pi = acos(-1.0_dp)
-    real(dp) :: e1, e2, g1, g2
+    real(dp) :: e1, e2, g1, g2, d1, d2
     ! convergence in the grid: shaped torus with two monopoles off the axis
-    call solve(1, 32, 64, 0, e1, g1)
-    call solve(1, 40, 96, 0, e2, g2)
+    call solve(1, 32, 64, 0, e1, g1, d1)
+    call solve(1, 40, 96, 0, e2, g2, d2)
     write (*, '(a,2es10.2,a,2es10.2)') 'torus nfp 1: u error ', e1, e2, &
         '  gradient error ', g1, g2
+    write (*, '(a,2es10.2)') 'torus nfp 1: du/dn error ', d1, d2
     ! measured 1.2e-4, 2.2e-5 and 1.6e-3, 4.7e-4 (high order in the grid)
     if (e2 > 4.0e-5_dp .or. g2 > 8.0e-4_dp .or. e2 > e1/4) error stop 'torus'
+    ! Dirichlet-to-Neumann: measured 9.9e-4, 2.0e-4 (first-kind single layer)
+    if (d2 > 4.0e-4_dp .or. d2 > d1/3) error stop 'torus du/dn'
     ! rotating ellipse of three periods, three rotated monopoles
-    call solve(3, 48, 36, 1, e1, g1)
-    call solve(3, 64, 48, 1, e2, g2)
+    call solve(3, 48, 36, 1, e1, g1, d1)
+    call solve(3, 64, 48, 1, e2, g2, d2)
     write (*, '(a,2es10.2,a,2es10.2)') 'ellipse nfp 3: u error ', e1, e2, &
         '  gradient error ', g1, g2
+    write (*, '(a,2es10.2)') 'ellipse nfp 3: du/dn error ', d1, d2
     ! measured 2.4e-4, 6.4e-5 and 8.6e-3, 1.7e-3
     if (e2 > 1.2e-4_dp .or. g2 > 4.0e-3_dp .or. e2 > e1/3) error stop 'ellipse'
+    ! Dirichlet-to-Neumann: measured 1.7e-3, 5.4e-4
+    if (d2 > 1.0e-3_dp .or. d2 > d1/2) error stop 'ellipse du/dn'
     write (*, '(a)') 'toroidal Nystrom exterior Neumann PASS'
 contains
-    subroutine solve(nfp, nt, np, shape, err, gerr)
+    subroutine solve(nfp, nt, np, shape, err, gerr, derr)
         integer, intent(in) :: nfp, nt, np, shape
-        real(dp), intent(out) :: err, gerr
+        real(dp), intent(out) :: err, gerr, derr
         type(toroidal_nystrom_t) :: op
         real(dp), allocatable :: x(:, :), g(:), u(:), ue(:), grad(:, :), gt(:, :)
         real(dp) :: th, ze, r, z, y(3, 2), du(3)
@@ -70,6 +77,10 @@ contains
         call toroidal_nystrom_surface_gradient(op, u, grad, st)
         if (st /= TNYS_OK) error stop 'gradient'
         gerr = maxval(abs(grad - gt))/maxval(abs(gt))
+        ! Dirichlet-to-Neumann map on the exact trace
+        call toroidal_nystrom_exterior_dirichlet(op, ue, u, st)
+        if (st /= TNYS_OK) error stop 'dirichlet'
+        derr = maxval(abs(u - g))/maxval(abs(g))
     end subroutine
 
     subroutine field(x, y, nfp, u, du)

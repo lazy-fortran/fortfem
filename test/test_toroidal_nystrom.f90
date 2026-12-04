@@ -6,23 +6,24 @@ program test_toroidal_nystrom
     ! tangential part of grad u.
     use fortfem_kinds, only: dp
     use fortfem_toroidal_nystrom, only: toroidal_nystrom_t, toroidal_nystrom_build, &
-        toroidal_nystrom_exterior_neumann, toroidal_nystrom_surface_gradient, TNYS_OK
+        toroidal_nystrom_exterior_neumann, toroidal_nystrom_surface_gradient, &
+        toroidal_nystrom_exterior_dirichlet, TNYS_OK
     implicit none
     real(dp), parameter :: pi = acos(-1.0_dp)
-    real(dp) :: e1, g1
+    real(dp) :: e1, g1, d1
     ! one coarse grid; the stellarator surface and the convergence ladders
     ! are in test_toroidal_nystrom_slow
     ! shaped axisymmetric torus, two monopoles off the axis of symmetry
-    call solve(1, 28, 44, 0, e1, g1)
-    write (*, '(a,es10.2,a,es10.2)') 'torus nfp 1: u error ', e1, &
-        '  gradient error ', g1
-    ! measured 4.1e-4 and 1.1e-2
-    if (e1 > 8.0e-4_dp .or. g1 > 2.0e-2_dp) error stop 'torus'
+    call solve(1, 28, 44, 0, e1, g1, d1)
+    write (*, '(a,es10.2,a,es10.2,a,es10.2)') 'torus nfp 1: u error ', e1, &
+        '  gradient error ', g1, '  du/dn error ', d1
+    ! measured 4.1e-4, 1.1e-2 and 3.2e-3
+    if (e1 > 8.0e-4_dp .or. g1 > 2.0e-2_dp .or. d1 > 6.0e-3_dp) error stop 'torus'
     write (*, '(a)') 'toroidal Nystrom exterior Neumann PASS'
 contains
-    subroutine solve(nfp, nt, np, shape, err, gerr)
+    subroutine solve(nfp, nt, np, shape, err, gerr, derr)
         integer, intent(in) :: nfp, nt, np, shape
-        real(dp), intent(out) :: err, gerr
+        real(dp), intent(out) :: err, gerr, derr
         type(toroidal_nystrom_t) :: op
         real(dp), allocatable :: x(:, :), g(:), u(:), ue(:), grad(:, :), gt(:, :)
         real(dp) :: th, ze, r, z, y(3, 2), du(3)
@@ -64,6 +65,10 @@ contains
         call toroidal_nystrom_surface_gradient(op, u, grad, st)
         if (st /= TNYS_OK) error stop 'gradient'
         gerr = maxval(abs(grad - gt))/maxval(abs(gt))
+        ! Dirichlet-to-Neumann map on the exact trace
+        call toroidal_nystrom_exterior_dirichlet(op, ue, u, st)
+        if (st /= TNYS_OK) error stop 'dirichlet'
+        derr = maxval(abs(u - g))/maxval(abs(g))
     end subroutine
 
     subroutine field(x, y, nfp, u, du)
