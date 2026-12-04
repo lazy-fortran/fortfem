@@ -1,11 +1,10 @@
 module fortfem_feec
-    !! Canonical facade for metric-independent FEEC diagnostics and gauges.
+    !! Weak forms, finite-element spaces, assembly and solves.
     !!
-    !! The facade owns no implementation.  It exposes the de Rham
-    !! composition/commuting-diagram contracts and the tree-cotree reduction
-    !! used by direct H(curl) solves, while leaving element and assembly
-    !! implementations in their existing lower-layer modules.  In
-    !! particular, this module deliberately does not import ``fortfem_api``.
+    !! Covers Lagrange, Nedelec, Raviart-Thomas and discontinuous families, de Rham
+    !! sequences with commuting projections and the tree-cotree gauge of H(curl)
+    !! solves. Re-exports the implementing modules and does not depend on
+    !! `fortfem_api`.
     use fortfem_edge_moment_orientation, only: apply_edge_moment_orientation
     use fortfem_fci_terminal_boundary_ledger, only: &
         assemble_fci_terminal_boundary_ledger, &

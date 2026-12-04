@@ -1,10 +1,9 @@
 module fortfem_time
-    !! Canonical direct-import facade for structure-preserving time updates.
+    !! Structure-preserving time steps.
     !!
-    !! The facade owns no numerical implementation.  Mixed Hamiltonian wave
-    !! steps, the symplectic-map diagnostic, and the dissipative Cayley
-    !! contract remain in their domain modules so generated and legacy code
-    !! have one implementation while new clients avoid the legacy umbrella.
+    !! Covers implicit-midpoint steps of mixed wave systems, the symplectic-map
+    !! defect and dissipative Cayley steps. Re-exports the implementing modules
+    !! and does not depend on `fortfem_api`.
     use fortfem_mixed_wave_time, only: &
         advance_mixed_wave_midpoint, &
         assemble_mixed_wave_midpoint_map, &

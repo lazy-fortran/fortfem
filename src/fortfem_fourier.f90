@@ -1,12 +1,8 @@
 module fortfem_fourier
-    !! Canonical facade for Fourier-FEM mode metadata and synthesis.
+    !! Fourier modes in a periodic direction: mode registry, expansion and
+    !! synthesis, and toroidal harmonics from fortnum.
     !!
-    !! This module is deliberately a re-export layer: mode registry and
-    !! expansion implementations remain in their domain modules, while the
-    !! pinned half-integer toroidal harmonics remain owned by FortNum through
-    !! ``fortfem_toroidal_harmonics``.  New consumers can import this coherent
-    !! Fourier surface without depending on the compatibility umbrella
-    !! ``fortfem_api``.
+    !! Re-exports the implementing modules and does not depend on `fortfem_api`.
     use fortfem_fourier_mode_registry, only: &
         fourier_mode_registry_t, initialize_fourier_mode_registry, &
         validate_fourier_mode_registry, evaluate_fourier_mode, &

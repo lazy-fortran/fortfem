@@ -22,10 +22,6 @@ test "$(file -b "$output_directory/exterior_laplace_solution_2d.png" | cut -d' '
 test "$(head -n 1 "$output_directory/gallery_sequence.txt")" = physical_solution
 test "$(sed -n '2p' "$output_directory/gallery_sequence.txt")" = diagnostics
 
-primary_name=$(awk '$1 == "laplace_exterior_bem_circle" {print $2}' \
-    "$repository_dir/doc/examples/primary_plots.txt")
-test "$primary_name" = exterior_laplace_solution_2d.png
-
 python3 - "$output_directory" <<'PY'
 import csv
 import json

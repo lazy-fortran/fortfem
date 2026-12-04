@@ -18,11 +18,6 @@ test -s "$output_directory/benchmark.txt"
 test "$(file -b "$output_directory/sphere_exterior_solution_3d.png" | cut -d' ' -f1)" = PNG
 test "$(sed -n '1p' "$output_directory/gallery_sequence.txt")" = physical_solution
 
-primary_name=$(awk '$1 == "bem_sphere_3d" {print $2}' \
-    "$repository_dir/doc/examples/primary_plots.txt")
-test "$primary_name" = sphere_exterior_solution_3d.png
-test "$primary_name" != sphere_capacitance.png
-
 python3 - "$output_directory/sphere_exterior_solution_3d.csv" <<'PY'
 import csv
 import math

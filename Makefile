@@ -68,14 +68,9 @@ compare-results:
 	@echo ""
 	@echo "=== END COMPARISON ==="
 
-# Build documentation with FORD (using fpm.toml configuration)
+# Build the documentation site into build/doc
 doc:
-	ford README.md
-	# Copy artifacts (plots) if they exist - must be done after FORD runs
-	if [ -d artifacts/plots ]; then \
-		mkdir -p build/doc/artifacts/plots; \
-		cp -r artifacts/plots/* build/doc/artifacts/plots/ 2>/dev/null || true; \
-	fi
+	fo doc
 
 # Clean build artifacts
 clean:
@@ -97,7 +92,7 @@ help:
 	@echo "  test-slow  - Run the *_slow tests"
 	@echo "  test-all   - Run the fast and the slow tests"
 	@echo "  benchmark  - Run curl-curl benchmark comparison (FortFEM vs FreeFEM)"
-	@echo "  doc        - Build documentation with FORD"
+	@echo "  doc        - Build the documentation site with fo doc"
 	@echo "  clean      - Clean build artifacts and logs"
 	@echo "  help       - Show this help message"
 	@echo ""

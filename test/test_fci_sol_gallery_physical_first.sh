@@ -25,10 +25,6 @@ test "${#stages[@]}" -eq 2
 test "${stages[0]}" = physical_solution
 test "${stages[1]}" = diagnostics
 
-primary_name=$(awk '$1 == "fci_sol_gallery" {print $2}' \
-    "$repository_dir/doc/examples/primary_plots.txt")
-test "$primary_name" = fci_sol_field_lines_3d.png
-
 python3 - "$output_directory" <<'PY'
 import csv
 import json

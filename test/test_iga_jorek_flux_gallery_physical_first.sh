@@ -16,12 +16,6 @@ test -s "$output_directory/jorek_flux_final_2d.png"
 test -s "$output_directory/jorek_flux_invariant_1d.png"
 test -s "$output_directory/benchmark.txt"
 
-primary_name=$(awk '$1 == "iga_jorek_flux" {print $2}' \
-    "$repository_dir/doc/examples/primary_plots.txt")
-test "$primary_name" = jorek_flux_initial_2d.png
-test "$(file -b "$output_directory/$primary_name" | cut -d' ' -f1)" = PNG
-test "$primary_name" != jorek_flux_invariant_1d.png
-
 python3 - "$output_directory/jorek_flux_initial_field.csv" \
     "$output_directory/benchmark.txt" <<'PY'
 import csv

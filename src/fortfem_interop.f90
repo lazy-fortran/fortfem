@@ -1,12 +1,9 @@
 module fortfem_interop
-    !! Canonical facade for neutral external-code interoperability.
+    !! Data exchange with external codes: interchange samples and comparison
+    !! records for finite-element, boundary-element, Dirichlet-to-Neumann and
+    !! perfectly-matched-layer solutions.
     !!
-    !! This surface groups the metadata-only interchange contracts used by
-    !! FEM, BEM, DtN, PML, and independent oracle clients.  It imports the
-    !! implementation modules directly; the compatibility umbrella
-    !! `fortfem_api` is intentionally not a dependency.  Keeping this facade
-    !! narrow makes it safe to migrate downstream clients before broader API
-    !! namespaces are reorganized.
+    !! Re-exports the implementing modules and does not depend on `fortfem_api`.
     use fortfem_interchange_samples, only: &
         compare_interchange_samples, compare_interchange_samples_jvp, &
         compare_interchange_samples_vjp, initialize_interchange_samples, &

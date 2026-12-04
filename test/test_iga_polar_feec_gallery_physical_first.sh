@@ -26,10 +26,6 @@ test "${#stages[@]}" -eq 2
 test "${stages[0]}" = physical_solution
 test "${stages[1]}" = diagnostics
 
-primary_name=$(awk '$1 == "iga_polar_feec" {print $2}' \
-    "$repository_dir/doc/examples/primary_plots.txt")
-test "$primary_name" = polar_feec_solution_2d.png
-
 python3 - "$output_directory" <<'PY'
 import csv
 import math

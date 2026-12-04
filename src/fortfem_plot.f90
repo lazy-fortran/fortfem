@@ -1,10 +1,8 @@
 module fortfem_plot
-    !! Canonical direct-import facade for solution and mesh visualization.
+    !! Plots of meshes and scalar and vector solutions with fortplot.
     !!
-    !! Plotting implementations stay in the existing ``fortfem_api_plot*``
-    !! modules so the compatibility umbrella and this migration surface share
-    !! exactly one implementation.  New clients can import this module without
-    !! depending on ``fortfem_api``.
+    !! Re-exports the `fortfem_api_plot` modules and does not depend on
+    !! `fortfem_api`.
     use fortfem_api_plot, only: plot, plot_function_scalar, plot_vector_function, &
         plot_mesh
     use fortfem_api_plot_interpolation, only: compute_scalar_plot_grid, &
