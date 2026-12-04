@@ -1,7 +1,7 @@
 program gen_fci_decic_bezier_edge_area_products
     use, intrinsic :: iso_fortran_env, only: real64
     use fortsym_diff, only: diff
-    use fortsym_engine, only: engine_result_t
+    use fortsym_engine, only: engine_result_t, VERDICT_TRUE
     use fortsym_engine_native, only: make_native_engine, native_engine_t
     use fortsym_expr, only: expr_t, operator(+), operator(-), operator(*), &
         operator(/), operator(**), real_expr, sym
@@ -9,6 +9,7 @@ program gen_fci_decic_bezier_edge_area_products
     use fortsym_products, only: jvp, vjp
     use fortsym_string, only: chars, str
     use fortfem_codegen_provenance, only: fortsym_revision, generated_path
+    use fortfem_codegen_bezier_area, only: bezier_edge_area, bezier_edge_area_power
     implicit none
 
     integer, parameter :: polynomial_degree = 10
@@ -78,6 +79,12 @@ program gen_fci_decic_bezier_edge_area_products
         edge_y%node_count() < 1 .or. derivative_y%node_count() < 1) then
         error stop "decic Bezier generator produced an empty curve"
     end if
+    ! the power-basis area is ill conditioned at high degree: emit the
+    ! Bernstein form, proved equal to its exact rational power form
+    result = engine%zero_test(bezier_edge_area_power(control_x, control_y) - &
+                              bezier_edge_area(control_x, control_y))
+    if (result%verdict /= VERDICT_TRUE) error stop "Bernstein edge area identity"
+    edge_area(1) = bezier_edge_area(control_x, control_y)
     call simplify_all(edge_area)
 
     call initialize_spec(spec, "generated_fci_decic_bezier_edge_area", &
