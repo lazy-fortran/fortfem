@@ -42,6 +42,8 @@ bc = dirichlet_bc(Vh, 0.0_dp)
 uh = function(Vh)
 
 call solve(a == L, uh, bc)
+print '(a, i0, a, f8.5)', "dofs = ", size(uh%values), &
+    ", max u_h = ", maxval(uh%values)
 call plot(uh, filename="poisson_solution.svg", title="u_h")
 ```
 

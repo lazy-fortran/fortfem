@@ -32,7 +32,10 @@ builds this site into `build/doc`. It runs the programs listed under
 `[extra.fo.doc]` in `fpm.toml` in `build/doc-media`, where they write their
 figures and printed output, and then runs
 [fdoc](https://github.com/lazy-fortran/fdoc) with the `[extra.fdoc]`
-settings. Pages are Markdown files in `doc/pages`. API pages come from the
+settings. The first of these programs, `readme_example_check`, stops the build
+when the code block in `README.md` differs from
+`example/simple_poisson/simple_poisson.f90`. Pages are Markdown files in
+`doc/pages`. API pages come from the
 `!!` doc comments in `src`.
 
 ## Code layout

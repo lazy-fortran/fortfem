@@ -110,6 +110,7 @@ sort = "permission-alpha"
 
 [extra.fo.doc]
 examples = [
+    "readme_example_check",
     "simple_poisson",
     "mixed_poisson",
     "anisotropic_tensor_diffusion",
