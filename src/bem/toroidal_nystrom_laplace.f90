@@ -18,7 +18,10 @@ module fortfem_toroidal_nystrom
     ! representation u = D u - S g outside and the jump of the double layer
     ! give on the surface
     !     (1/2 - K) u = -S g,
-    ! with S, K the single- and double-layer operators. The operators are
+    ! with S, K the single- and double-layer operators. The same identity
+    ! read the other way is the exterior Dirichlet-to-Neumann map
+    !     g = Lambda u,   Lambda = -S^-1 (1/2 - K),
+    ! which closes a Galerkin interior problem on the surface. The operators are
     ! stored summed over the field periods, which is exact for data with the
     ! period symmetry of the surface.
     use fortfem_kinds, only: dp
@@ -30,6 +33,7 @@ module fortfem_toroidal_nystrom
     private
     public :: toroidal_nystrom_t, toroidal_nystrom_build
     public :: toroidal_nystrom_exterior_neumann, toroidal_nystrom_surface_gradient
+    public :: toroidal_nystrom_exterior_dirichlet, toroidal_nystrom_dirichlet_to_neumann
     public :: TNYS_OK, TNYS_BAD_INPUT, TNYS_SINGULAR
 
     integer, parameter :: TNYS_OK = 0, TNYS_BAD_INPUT = 1, TNYS_SINGULAR = 2
@@ -275,6 +279,47 @@ contains
         status = TNYS_SINGULAR
         if (info /= 0) return
         u = rhs(:, 1)
+        status = TNYS_OK
+    end subroutine
+
+    subroutine toroidal_nystrom_exterior_dirichlet(op, u, g, status)
+        ! The normal derivative g = du/dn on the grid of one period of the
+        ! decaying exterior harmonic u with the given trace, both with the
+        ! period symmetry of the surface.
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: u(:)
+        real(dp), intent(out) :: g(:)
+        integer, intent(out) :: status
+        real(dp), allocatable :: lam(:, :)
+        status = TNYS_BAD_INPUT
+        if (size(u) /= op%n1 .or. size(g) /= op%n1) return
+        call toroidal_nystrom_dirichlet_to_neumann(op, lam, status)
+        if (status /= TNYS_OK) return
+        g = matmul(lam, u)
+    end subroutine
+
+    subroutine toroidal_nystrom_dirichlet_to_neumann(op, lam, status)
+        ! Lambda (n1, n1) with du/dn = Lambda u on the grid of one period,
+        ! from the factored single layer: S Lambda = -(1/2 - K).
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), allocatable, intent(out) :: lam(:, :)
+        integer, intent(out) :: status
+        real(dp), allocatable :: sf(:, :)
+        integer, allocatable :: piv(:)
+        integer :: i, info
+        status = TNYS_BAD_INPUT
+        if (.not. allocated(op%single)) return
+        allocate (sf(op%n1, op%n1), piv(op%n1), lam(op%n1, op%n1))
+        sf = op%single
+        lam = op%double
+        do i = 1, op%n1
+            lam(i, i) = lam(i, i) - 0.5_dp
+        end do
+        call dgetrf(op%n1, op%n1, sf, op%n1, piv, info)
+        status = TNYS_SINGULAR
+        if (info /= 0) return
+        call dgetrs('N', op%n1, op%n1, sf, op%n1, piv, lam, op%n1, info)
+        if (info /= 0) return
         status = TNYS_OK
     end subroutine
 
