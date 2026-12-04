@@ -173,6 +173,7 @@ run_codegen gen_tensor_fem_bem_products
 run_codegen gen_harmonic_field_products
 run_codegen gen_exterior_harmonic_products
 run_codegen gen_toroidal_nystrom_products
+run_codegen gen_toroidal_mode_nystrom_products
 run_codegen gen_harmonic_disc_products
 run_codegen gen_lab_problems
 
