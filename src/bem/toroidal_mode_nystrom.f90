@@ -49,7 +49,7 @@ module fortfem_toroidal_mode_nystrom
     implicit none
     private
     public :: toroidal_mode_nystrom_t, toroidal_mode_nystrom_build
-    public :: toroidal_mode_nystrom_exterior_neumann
+    public :: toroidal_mode_nystrom_exterior_neumann, toroidal_mode_nystrom_solve
     public :: toroidal_mode_nystrom_surface_gradient
     public :: toroidal_mode_nystrom_shape_derivatives
     public :: TMNYS_OK, TMNYS_BAD_INPUT, TMNYS_SINGULAR
@@ -239,6 +239,32 @@ contains
         u = -matmul(op%single, g)
         call dgetrs('N', op%nt, size(g, 2), op%factors, op%nt, op%pivots, u, op%nt, &
             info)
+        status = TMNYS_SINGULAR
+        if (info /= 0) return
+        status = TMNYS_OK
+    end subroutine
+
+    subroutine toroidal_mode_nystrom_solve(op, rhs, x, status, transposed)
+        ! x(:, k) = A^-1 rhs(:, k) with A = 1/2 - K from the factors of the
+        ! build, or A^-T rhs(:, k) if transposed (adjoint of the exterior
+        ! solve in shape derivatives of energies).
+        type(toroidal_mode_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: rhs(:, :)
+        real(dp), intent(out) :: x(:, :)
+        integer, intent(out) :: status
+        logical, intent(in), optional :: transposed
+        character :: trans
+        integer :: info
+        status = TMNYS_BAD_INPUT
+        if (.not. allocated(op%factors)) return
+        if (size(rhs, 1) /= op%nt .or. any(shape(x) /= shape(rhs))) return
+        trans = 'N'
+        if (present(transposed)) then
+            if (transposed) trans = 'T'
+        end if
+        x = rhs
+        call dgetrs(trans, op%nt, size(x, 2), op%factors, op%nt, op%pivots, x, &
+            op%nt, info)
         status = TMNYS_SINGULAR
         if (info /= 0) return
         status = TMNYS_OK
