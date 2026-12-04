@@ -200,7 +200,7 @@ if(NOT TARGET fortnum)
     endif()
     FetchContent_Declare(fortnum
         GIT_REPOSITORY https://github.com/lazy-fortran/fortnum.git
-        GIT_TAG fb1bdd88a03bb7a323e55ab086cbff8b080205e8
+        GIT_TAG c07da15f18961f32b05b2d968852dcc5315a4472
         GIT_SHALLOW FALSE)
     FetchContent_MakeAvailable(fortnum)
 endif()
