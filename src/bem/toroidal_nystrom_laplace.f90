@@ -96,6 +96,9 @@ module fortfem_toroidal_nystrom
         ! spectral derivative matrices in theta (nt), zeta over one period (np)
         ! and over the full torus (nz)
         real(dp), allocatable :: dt(:, :), dzp(:, :), dzf(:, :)
+        ! position and area normal at the polar nodes of each target (6,
+        ! node, target), interpolated once in assemble for the tangents
+        real(dp), allocatable :: pgeo(:, :, :)
     end type
 
 contains
@@ -205,7 +208,7 @@ contains
         integer, intent(in) :: na, q
         real(dp), allocatable :: an(:, :, :), wi(:, :), wj(:, :), wpol(:)
         ! rows accumulated in contiguous buffers, stored transposed (column k0)
-        real(dp), allocatable :: srow(:), drow(:), st(:, :), dtr(:, :)
+        real(dp), allocatable :: srow(:), drow(:), st(:, :), dtr(:, :), geo(:, :, :)
         integer, allocatable :: oi(:), oj(:)
         real(dp) :: x0(3), y(3), ay(3), r(3), g, dg, eta, rho, w, pi_, pj, alpha, ja
         real(dp) :: wij, row(6, q)
@@ -240,7 +243,10 @@ contains
         op%xf = xf; op%tf = tf; op%zf = zf; op%af = an
         op%wi = wi; op%wj = wj; op%wpol = wpol; op%oi = oi; op%oj = oj
         op%r0 = r0; op%q = q
-        allocate (st(op%n1, op%n1), dtr(op%n1, op%n1))
+        allocate (st(op%n1, op%n1), dtr(op%n1, op%n1), op%pgeo(6, nnode, op%n1))
+        ! position and area normal side by side: one contiguous gather per point
+        allocate (geo(6, nt, nz))
+        geo(1:3, :, :) = xf; geo(4:6, :, :) = an
         ! wrapped indices of the polar stencils (no integer division per entry)
         lo = -(2*q + ceiling(r0) + 2)
         allocate (wt(lo:nt + 2*q + ceiling(r0) + 2), wz(lo:nz + 2*q + ceiling(r0) + 2))
@@ -285,12 +291,12 @@ contains
                     row(:, mj) = 0
                     do mi = 1, q
                         ii = wt(i0 + oi(node) + mi - 2)
-                        row(1:3, mj) = row(1:3, mj) + wi(mi, node)*xf(:, ii, jj)
-                        row(4:6, mj) = row(4:6, mj) + wi(mi, node)*an(:, ii, jj)
+                        row(:, mj) = row(:, mj) + wi(mi, node)*geo(:, ii, jj)
                     end do
                 end do
                 y = matmul(row(1:3, :), wj(:, node))
                 ay = matmul(row(4:6, :), wj(:, node))
+                op%pgeo(1:3, node, k0) = y; op%pgeo(4:6, node, k0) = ay
                 ja = norm2(ay)
                 r = x0 - y
                 call nystrom_laplace_kernels(r(1), r(2), r(3), ay(1)/ja, ay(2)/ja, &
@@ -636,18 +642,8 @@ contains
                     ts = ts + matmul(rot(:, :, p), tsp); tk = tk + matmul(rot(:, :, p), tkp)
                 end do
                 do node = 1, size(op%wpol)
-                    do mj = 1, q
-                        jj = wz(j0 + op%oj(node) + mj - 2)
-                        row(:, mj) = 0
-                        do mi = 1, q
-                            ii = wt(i0 + op%oi(node) + mi - 2)
-                            row(1:3, mj) = row(1:3, mj) + op%wi(mi, node)*op%xf(:, ii, jj)
-                            row(4:6, mj) = row(4:6, mj) + op%wi(mi, node)*op%af(:, ii, jj)
-                        end do
-                    end do
-                    y = matmul(row(1:3, :), op%wj(:, node))
-                    ay = matmul(row(4:6, :), op%wj(:, node))
-                    call layer_gradient(x0 - y, ay, gs0, gd0)
+                    call layer_gradient(x0 - op%pgeo(1:3, node, k0), op%pgeo(4:6, node, k0), &
+                                        gs0, gd0)
                     vs = 0; ws = 0
                     do mj = 1, q
                         jj = wz(j0 + op%oj(node) + mj - 2)
