@@ -210,6 +210,8 @@ contains
         real(dp) :: x0(3), y(3), ay(3), r(3), g, dg, eta, rho, w, pi_, pj, alpha, ja
         real(dp) :: wij, row(6, q)
         integer :: k0, i0, j0, i, j, di, dj, col, a, b, mi, mj, ii, jj, node, nnode
+        integer, allocatable :: wt(:), wz(:)
+        integer :: lo
         integer :: nt, nz
         nt = op%nt; nz = op%nz
         ! area-weighted outward normal dX/dtheta x dX/dzeta on the full grid
@@ -239,6 +241,15 @@ contains
         op%wi = wi; op%wj = wj; op%wpol = wpol; op%oi = oi; op%oj = oj
         op%r0 = r0; op%q = q
         allocate (st(op%n1, op%n1), dtr(op%n1, op%n1))
+        ! wrapped indices of the polar stencils (no integer division per entry)
+        lo = -(2*q + ceiling(r0) + 2)
+        allocate (wt(lo:nt + 2*q + ceiling(r0) + 2), wz(lo:nz + 2*q + ceiling(r0) + 2))
+        do i = lbound(wt, 1), ubound(wt, 1)
+            wt(i) = modulo(i, nt) + 1
+        end do
+        do i = lbound(wz, 1), ubound(wz, 1)
+            wz(i) = modulo(i, nz) + 1
+        end do
         !$omp parallel default(shared) private(k0, i0, j0, &
         !$omp i, j, di, dj, col, node, mi, mj, ii, jj, x0, y, ay, r, g, dg, eta, &
         !$omp rho, w, ja, wij, row, srow, drow)
@@ -270,10 +281,10 @@ contains
             do node = 1, nnode
                 ! position and area normal by the tensor stencil, theta first
                 do mj = 1, q
-                    jj = modulo(j0 + oj(node) + mj - 2, nz) + 1
+                    jj = wz(j0 + oj(node) + mj - 2)
                     row(:, mj) = 0
                     do mi = 1, q
-                        ii = modulo(i0 + oi(node) + mi - 2, nt) + 1
+                        ii = wt(i0 + oi(node) + mi - 2)
                         row(1:3, mj) = row(1:3, mj) + wi(mi, node)*xf(:, ii, jj)
                         row(4:6, mj) = row(4:6, mj) + wi(mi, node)*an(:, ii, jj)
                     end do
@@ -286,10 +297,10 @@ contains
                                              ay(3)/ja, g, dg)
                 w = wpol(node)*ja
                 do mj = 1, q
-                    jj = modulo(j0 + oj(node) + mj - 2, nz) + 1
+                    jj = wz(j0 + oj(node) + mj - 2)
                     col = (mod(jj - 1, op%np))*nt
                     do mi = 1, q
-                        ii = modulo(i0 + oi(node) + mi - 2, nt) + 1
+                        ii = wt(i0 + oi(node) + mi - 2)
                         wij = w*wi(mi, node)*wj(mj, node)
                         srow(col + ii) = srow(col + ii) + wij*g
                         drow(col + ii) = drow(col + ii) + wij*dg
@@ -431,6 +442,8 @@ contains
         real(dp) :: x0(3), x0d(3), y(3), yd(3), ay(3), ayd(3), r(3), rd(3)
         real(dp) :: sed, ded, eta, rho, wgt, vs, ws, row(12, op%q)
         integer :: k0, i0, j0, i, j, di, dj, col, node, mi, mj, ii, jj, nt, nz, q
+        integer, allocatable :: wt(:), wz(:)
+        integer :: lo
         status = TNYS_BAD_INPUT
         if (.not. allocated(op%af)) return
         if (any(shape(xdot) /= [3, op%n1])) return
@@ -439,6 +452,15 @@ contains
         nt = op%nt; nz = op%nz; q = op%q
         call full_turn_shape(op, xdot, df, adot)
         sv = 0; kw = 0
+        ! wrapped indices of the polar stencils (no integer division per entry)
+        lo = -(2*q + ceiling(op%r0) + 2)
+        allocate (wt(lo:nt + 2*q + ceiling(op%r0) + 2), wz(lo:nz + 2*q + ceiling(op%r0) + 2))
+        do i = lbound(wt, 1), ubound(wt, 1)
+            wt(i) = modulo(i, nt) + 1
+        end do
+        do i = lbound(wz, 1), ubound(wz, 1)
+            wz(i) = modulo(i, nz) + 1
+        end do
         !$omp parallel do default(shared) schedule(dynamic, 8) private(k0, i0, j0, &
         !$omp i, j, di, dj, col, node, mi, mj, ii, jj, x0, x0d, y, yd, ay, ayd, r, &
         !$omp rd, sed, ded, eta, rho, wgt, vs, ws, row)
@@ -465,10 +487,10 @@ contains
             end do
             do node = 1, size(op%wpol)
                 do mj = 1, q
-                    jj = modulo(j0 + op%oj(node) + mj - 2, nz) + 1
+                    jj = wz(j0 + op%oj(node) + mj - 2)
                     row(:, mj) = 0
                     do mi = 1, q
-                        ii = modulo(i0 + op%oi(node) + mi - 2, nt) + 1
+                        ii = wt(i0 + op%oi(node) + mi - 2)
                         row(1:3, mj) = row(1:3, mj) + op%wi(mi, node)*op%xf(:, ii, jj)
                         row(4:6, mj) = row(4:6, mj) + op%wi(mi, node)*op%af(:, ii, jj)
                         row(7:9, mj) = row(7:9, mj) + op%wi(mi, node)*df(:, ii, jj)
@@ -485,10 +507,10 @@ contains
                     rd(1), rd(2), rd(3), ayd(1), ayd(2), ayd(3), sed, ded)
                 vs = 0; ws = 0
                 do mj = 1, q
-                    jj = modulo(j0 + op%oj(node) + mj - 2, nz) + 1
+                    jj = wz(j0 + op%oj(node) + mj - 2)
                     col = (mod(jj - 1, op%np))*nt
                     do mi = 1, q
-                        ii = modulo(i0 + op%oi(node) + mi - 2, nt) + 1
+                        ii = wt(i0 + op%oi(node) + mi - 2)
                         vs = vs + op%wi(mi, node)*op%wj(mj, node)*v(col + ii)
                         ws = ws + op%wi(mi, node)*op%wj(mj, node)*w(col + ii)
                     end do
@@ -532,11 +554,13 @@ contains
         integer, intent(out) :: status
         integer, parameter :: nb = 16
         real(dp), allocatable :: d(:, :, :), df(:, :, :), adot(:, :, :)
-        real(dp), allocatable :: cs(:, :, :), ck(:, :, :), fs(:, :, :), fk(:, :, :)
+        real(dp), allocatable :: cs(:, :, :), ck(:, :, :)
         real(dp), allocatable :: os(:, :), ok(:, :)
         real(dp) :: rot(3, 3, op%nfp), x0(3), y(3), ay(3), r(3), row(6, op%q)
-        real(dp) :: gs(6), gd(6), ts(3), tk(3), eta, rho, a, b, c, s, vs, ws, wq
+        real(dp) :: gs(6), gd(6), gs0(6), gd0(6), ts(3), tk(3), eta, rho, a, b, c, s, vs, ws, wq, rt(3, 3), x0p(3), tsp(3), tkp(3)
         integer :: m, k, b0, nbb, t, k0, i0, j0, i, j, di, dj, col, node, mi, mj
+        integer, allocatable :: wt(:), wz(:)
+        integer :: lo
         integer :: ii, jj, nt, nz, q, p, jl, l
         status = TNYS_BAD_INPUT
         if (.not. allocated(op%af)) return
@@ -551,6 +575,15 @@ contains
                                    [3, 3])
         end do
         allocate (d(6, op%n1, m))
+        ! wrapped indices of the polar stencils (no integer division per entry)
+        lo = -(2*q + ceiling(op%r0) + 2)
+        allocate (wt(lo:nt + 2*q + ceiling(op%r0) + 2), wz(lo:nz + 2*q + ceiling(op%r0) + 2))
+        do i = lbound(wt, 1), ubound(wt, 1)
+            wt(i) = modulo(i, nt) + 1
+        end do
+        do i = lbound(wz, 1), ubound(wz, 1)
+            wz(i) = modulo(i, nz) + 1
+        end do
         !$omp parallel do default(shared) private(k, df, adot) schedule(dynamic, 1)
         do k = 1, m
             call full_turn_shape(op, xdot(:, :, k), df, adot)
@@ -558,10 +591,10 @@ contains
             d(4:6, :, k) = reshape(adot(:, :, 1:op%np), [3, op%n1])
         end do
         !$omp end parallel do
-        !$omp parallel default(shared) private(cs, ck, fs, fk, os, ok, b0, nbb, t, k0, i0, j0, &
+        !$omp parallel default(shared) private(cs, ck, os, ok, b0, nbb, t, k0, i0, j0, &
         !$omp i, j, di, dj, col, node, mi, mj, ii, jj, p, jl, l, x0, y, ay, r, row, gs, &
-        !$omp gd, ts, tk, eta, rho, a, b, vs, ws, wq)
-        allocate (cs(6, op%n1, nb), ck(6, op%n1, nb), fs(6, nt, nz), fk(6, nt, nz))
+        !$omp gd, gs0, gd0, ts, tk, eta, rho, a, b, vs, ws, wq, rt, x0p, tsp, tkp)
+        allocate (cs(6, op%n1, nb), ck(6, op%n1, nb))
         allocate (os(nb, m), ok(nb, m))
         !$omp do schedule(dynamic, 1)
         do b0 = 1, op%n1, nb
@@ -571,76 +604,82 @@ contains
                 k0 = b0 + t - 1
                 i0 = mod(k0 - 1, nt) + 1; j0 = (k0 - 1)/nt + 1
                 x0 = op%xf(:, i0, j0)
-                fs = 0; fk = 0; ts = 0; tk = 0
-                do j = 1, nz
-                    dj = wrap(j - j0, nz)
-                    col = (mod(j - 1, op%np))*nt
-                    do i = 1, nt
-                        di = wrap(i - i0, nt)
-                        rho = sqrt(real(di*di + dj*dj, dp))/op%r0
-                        eta = 0
-                        if (rho < 1) call nystrom_partition_of_unity(rho, eta)
-                        if (eta >= 1) cycle
-                        r = x0 - op%xf(:, i, j)
-                        call layer_gradient(r, op%af(:, i, j), gs, gd)
-                        a = (1 - eta)*op%ht*op%hz*v(col + i)
-                        b = (1 - eta)*op%ht*op%hz*w(col + i)
-                        ts = ts + a*gs(1:3); tk = tk + b*gd(1:3)
-                        fs(1:3, i, j) = fs(1:3, i, j) - a*gs(1:3)
-                        fs(4:6, i, j) = fs(4:6, i, j) + a*gs(4:6)
-                        fk(1:3, i, j) = fk(1:3, i, j) - b*gd(1:3)
-                        fk(4:6, i, j) = fk(4:6, i, j) + b*gd(4:6)
+                ts = 0; tk = 0
+                ! smooth part in the frame of each period: r = R_p^T x0 - y with
+                ! y of period 0, so the gradients come out folded (no rotation
+                ! per point); the target's own sum is rotated once per period
+                do p = 1, op%nfp
+                    x0p = matmul(transpose(rot(:, :, p)), x0)
+                    tsp = 0; tkp = 0
+                    do jl = 1, op%np
+                        j = (p - 1)*op%np + jl
+                        dj = wrap(j - j0, nz)
+                        col = (jl - 1)*nt
+                        do i = 1, nt
+                            di = wrap(i - i0, nt)
+                            rho = sqrt(real(di*di + dj*dj, dp))/op%r0
+                            eta = 0
+                            if (rho < 1) call nystrom_partition_of_unity(rho, eta)
+                            if (eta >= 1) cycle
+                            r = x0p - op%xf(:, i, jl)
+                            call layer_gradient(r, op%af(:, i, jl), gs, gd)
+                            a = (1 - eta)*op%ht*op%hz*v(col + i)
+                            b = (1 - eta)*op%ht*op%hz*w(col + i)
+                            tsp = tsp + a*gs(1:3); tkp = tkp + b*gd(1:3)
+                            l = col + i
+                            cs(1:3, l, t) = cs(1:3, l, t) - a*gs(1:3)
+                            cs(4:6, l, t) = cs(4:6, l, t) + a*gs(4:6)
+                            ck(1:3, l, t) = ck(1:3, l, t) - b*gd(1:3)
+                            ck(4:6, l, t) = ck(4:6, l, t) + b*gd(4:6)
+                        end do
                     end do
+                    ts = ts + matmul(rot(:, :, p), tsp); tk = tk + matmul(rot(:, :, p), tkp)
                 end do
                 do node = 1, size(op%wpol)
                     do mj = 1, q
-                        jj = modulo(j0 + op%oj(node) + mj - 2, nz) + 1
+                        jj = wz(j0 + op%oj(node) + mj - 2)
                         row(:, mj) = 0
                         do mi = 1, q
-                            ii = modulo(i0 + op%oi(node) + mi - 2, nt) + 1
+                            ii = wt(i0 + op%oi(node) + mi - 2)
                             row(1:3, mj) = row(1:3, mj) + op%wi(mi, node)*op%xf(:, ii, jj)
                             row(4:6, mj) = row(4:6, mj) + op%wi(mi, node)*op%af(:, ii, jj)
                         end do
                     end do
                     y = matmul(row(1:3, :), op%wj(:, node))
                     ay = matmul(row(4:6, :), op%wj(:, node))
-                    call layer_gradient(x0 - y, ay, gs, gd)
+                    call layer_gradient(x0 - y, ay, gs0, gd0)
                     vs = 0; ws = 0
                     do mj = 1, q
-                        jj = modulo(j0 + op%oj(node) + mj - 2, nz) + 1
+                        jj = wz(j0 + op%oj(node) + mj - 2)
                         col = (mod(jj - 1, op%np))*nt
                         do mi = 1, q
-                            ii = modulo(i0 + op%oi(node) + mi - 2, nt) + 1
+                            ii = wt(i0 + op%oi(node) + mi - 2)
                             vs = vs + op%wi(mi, node)*op%wj(mj, node)*v(col + ii)
                             ws = ws + op%wi(mi, node)*op%wj(mj, node)*w(col + ii)
                         end do
                     end do
                     a = op%wpol(node)*vs; b = op%wpol(node)*ws
-                    ts = ts + a*gs(1:3); tk = tk + b*gd(1:3)
+                    ts = ts + a*gs0(1:3); tk = tk + b*gd0(1:3)
                     do mj = 1, q
-                        jj = modulo(j0 + op%oj(node) + mj - 2, nz) + 1
+                        jj = wz(j0 + op%oj(node) + mj - 2)
+                        col = (mod(jj - 1, op%np))*nt
+                        rt = transpose(rot(:, :, (jj - 1)/op%np + 1))
+                        gs(1:3) = matmul(rt, gs0(1:3)); gs(4:6) = matmul(rt, gs0(4:6))
+                        gd(1:3) = matmul(rt, gd0(1:3)); gd(4:6) = matmul(rt, gd0(4:6))
                         do mi = 1, q
-                            ii = modulo(i0 + op%oi(node) + mi - 2, nt) + 1
+                            ii = wt(i0 + op%oi(node) + mi - 2)
+                            l = col + ii
                             wq = op%wi(mi, node)*op%wj(mj, node)
-                            fs(1:3, ii, jj) = fs(1:3, ii, jj) - wq*a*gs(1:3)
-                            fs(4:6, ii, jj) = fs(4:6, ii, jj) + wq*a*gs(4:6)
-                            fk(1:3, ii, jj) = fk(1:3, ii, jj) - wq*b*gd(1:3)
-                            fk(4:6, ii, jj) = fk(4:6, ii, jj) + wq*b*gd(4:6)
+                            cs(1:3, l, t) = cs(1:3, l, t) - wq*a*gs(1:3)
+                            cs(4:6, l, t) = cs(4:6, l, t) + wq*a*gs(4:6)
+                            ck(1:3, l, t) = ck(1:3, l, t) - wq*b*gd(1:3)
+                            ck(4:6, l, t) = ck(4:6, l, t) + wq*b*gd(4:6)
                         end do
                     end do
                 end do
-                fs(1:3, i0, j0) = fs(1:3, i0, j0) + ts
-                fk(1:3, i0, j0) = fk(1:3, i0, j0) + tk
-                do j = 1, nz
-                    p = (j - 1)/op%np + 1; jl = mod(j - 1, op%np)
-                    do i = 1, nt
-                        l = i + jl*nt
-                        cs(1:3, l, t) = cs(1:3, l, t) + matmul(fs(1:3, i, j), rot(:, :, p))
-                        cs(4:6, l, t) = cs(4:6, l, t) + matmul(fs(4:6, i, j), rot(:, :, p))
-                        ck(1:3, l, t) = ck(1:3, l, t) + matmul(fk(1:3, i, j), rot(:, :, p))
-                        ck(4:6, l, t) = ck(4:6, l, t) + matmul(fk(4:6, i, j), rot(:, :, p))
-                    end do
-                end do
+                ! the target lies in period 0
+                cs(1:3, k0, t) = cs(1:3, k0, t) + ts
+                ck(1:3, k0, t) = ck(1:3, k0, t) + tk
             end do
             call dgemm('T', 'N', nbb, m, 6*op%n1, 1.0_dp, cs, 6*op%n1, d, 6*op%n1, &
                        0.0_dp, os, nb)
@@ -721,38 +760,60 @@ contains
 
     subroutine full_turn_shape(op, xdot, df, adot, tfd, zfd)
         ! The displacement of one period rotated into all periods, and the
-        ! tangents of the area normal and of the parameter tangents.
+        ! tangents of the area normal and of the parameter tangents. With
+        ! v_c = R(-zeta) v periodic over one period, d/dzeta v = R(zeta)
+        ! (v_c' + J v_c), J the generator of rotations about z: the period
+        ! derivative replaces the full-turn one (nfp^2 fewer operations).
         type(toroidal_nystrom_t), intent(in) :: op
         real(dp), intent(in) :: xdot(:, :)
         real(dp), allocatable, intent(out) :: df(:, :, :), adot(:, :, :)
         real(dp), allocatable, intent(out), optional :: tfd(:, :, :), zfd(:, :, :)
-        real(dp), allocatable :: td(:, :, :), zd(:, :, :), dt(:, :), dz(:, :)
-        real(dp) :: c, s, rot(3, 3)
+        real(dp), allocatable :: v(:, :, :), vc(:, :, :), td(:, :, :), zd(:, :, :), w(:, :)
+        real(dp) :: c, s, ze, rot(3, 3)
         integer :: p, i, j, k
-        allocate (df(3, op%nt, op%nz), adot(3, op%nt, op%nz))
-        allocate (td(3, op%nt, op%nz), zd(3, op%nt, op%nz))
-        do p = 0, op%nfp - 1
-            c = cos(2*pi*p/op%nfp); s = sin(2*pi*p/op%nfp)
-            rot = reshape([c, s, 0.0_dp, -s, c, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp], [3, 3])
-            do j = 1, op%np
-                do i = 1, op%nt
-                    df(:, i, p*op%np + j) = matmul(rot, xdot(:, i + (j - 1)*op%nt))
-                end do
+        allocate (v(3, op%nt, op%np), vc(3, op%nt, op%np), td(3, op%nt, op%np), &
+                  zd(3, op%nt, op%np))
+        v = reshape(xdot, [3, op%nt, op%np])
+        do j = 1, op%np
+            ze = (j - 1)*op%hz; c = cos(ze); s = sin(ze)
+            vc(1, :, j) = c*v(1, :, j) + s*v(2, :, j)
+            vc(2, :, j) = -s*v(1, :, j) + c*v(2, :, j)
+            vc(3, :, j) = v(3, :, j)
+        end do
+        do k = 1, 3
+            td(k, :, :) = matmul(op%dt, v(k, :, :))
+            w = op%nfp*transpose(matmul(op%dzp, transpose(vc(k, :, :))))
+            zd(k, :, :) = w
+        end do
+        ! zd holds v_c'; add J v_c and rotate back by zeta
+        do j = 1, op%np
+            ze = (j - 1)*op%hz; c = cos(ze); s = sin(ze)
+            do i = 1, op%nt
+                associate (a1 => zd(1, i, j) - vc(2, i, j), a2 => zd(2, i, j) + vc(1, i, j))
+                    zd(1:2, i, j) = [c*a1 - s*a2, s*a1 + c*a2]
+                end associate
             end do
         end do
-        dt = op%dt; dz = op%dzf
-        do k = 1, 3
-            td(k, :, :) = matmul(dt, df(k, :, :))
-            zd(k, :, :) = transpose(matmul(dz, transpose(df(k, :, :))))
-        end do
-        do j = 1, op%nz
+        allocate (df(3, op%nt, op%nz), adot(3, op%nt, op%nz))
+        do j = 1, op%np
             do i = 1, op%nt
                 adot(:, i, j) = op%orientation*(cross(td(:, i, j), op%zf(:, i, j)) + &
                                                 cross(op%tf(:, i, j), zd(:, i, j)))
             end do
         end do
-        if (present(tfd)) tfd = td(:, :, 1:op%np)
-        if (present(zfd)) zfd = zd(:, :, 1:op%np)
+        df(:, :, 1:op%np) = v
+        do p = 1, op%nfp - 1
+            c = cos(2*pi*p/op%nfp); s = sin(2*pi*p/op%nfp)
+            rot = reshape([c, s, 0.0_dp, -s, c, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp], [3, 3])
+            do j = 1, op%np
+                do i = 1, op%nt
+                    df(:, i, p*op%np + j) = matmul(rot, v(:, i, j))
+                    adot(:, i, p*op%np + j) = matmul(rot, adot(:, i, j))
+                end do
+            end do
+        end do
+        if (present(tfd)) tfd = td
+        if (present(zfd)) zfd = zd
     end subroutine
 
     function periodic_derivative(n) result(d)
