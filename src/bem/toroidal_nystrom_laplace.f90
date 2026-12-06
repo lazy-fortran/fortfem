@@ -44,7 +44,7 @@ module fortfem_toroidal_nystrom
     public :: toroidal_nystrom_periodic_derivative
     public :: toroidal_nystrom_solve, toroidal_nystrom_operator_jvp
     public :: toroidal_nystrom_solve_many, toroidal_nystrom_operator_jvp_many
-    public :: toroidal_nystrom_surface_gradient_jvp
+    public :: toroidal_nystrom_surface_gradient_jvp, toroidal_nystrom_surface_gradient_jvp_many
     public :: TNYS_OK, TNYS_BAD_INPUT, TNYS_SINGULAR
 
     integer, parameter :: TNYS_OK = 0, TNYS_BAD_INPUT = 1, TNYS_SINGULAR = 2
@@ -93,6 +93,9 @@ module fortfem_toroidal_nystrom
         integer, allocatable :: oi(:), oj(:)
         real(dp) :: r0 = 0
         integer :: q = 0
+        ! spectral derivative matrices in theta (nt), zeta over one period (np)
+        ! and over the full torus (nz)
+        real(dp), allocatable :: dt(:, :), dzp(:, :), dzf(:, :)
     end type
 
 contains
@@ -141,8 +144,11 @@ contains
                 end do
             end do
         end do
-        dt = periodic_derivative(nt)
-        dz = periodic_derivative(op%nz)
+        op%dt = periodic_derivative(nt)
+        op%dzf = periodic_derivative(op%nz)
+        op%dzp = periodic_derivative(np)
+        dt = op%dt
+        dz = op%dzf
         do i = 1, 3
             tf(i, :, :) = matmul(dt, xf(i, :, :))
             zf(i, :, :) = transpose(matmul(dz, transpose(xf(i, :, :))))
@@ -198,6 +204,8 @@ contains
         real(dp), intent(in) :: jf(:, :), r0, gx(:), gw(:)
         integer, intent(in) :: na, q
         real(dp), allocatable :: an(:, :, :), wi(:, :), wj(:, :), wpol(:)
+        ! rows accumulated in contiguous buffers, stored transposed (column k0)
+        real(dp), allocatable :: srow(:), drow(:), st(:, :), dtr(:, :)
         integer, allocatable :: oi(:), oj(:)
         real(dp) :: x0(3), y(3), ay(3), r(3), g, dg, eta, rho, w, pi_, pj, alpha, ja
         real(dp) :: wij, row(6, q)
@@ -230,11 +238,14 @@ contains
         op%xf = xf; op%tf = tf; op%zf = zf; op%af = an
         op%wi = wi; op%wj = wj; op%wpol = wpol; op%oi = oi; op%oj = oj
         op%r0 = r0; op%q = q
-        op%single = 0; op%double = 0
-        !$omp parallel do default(shared) schedule(dynamic, 8) private(k0, i0, j0, &
+        allocate (st(op%n1, op%n1), dtr(op%n1, op%n1))
+        !$omp parallel default(shared) private(k0, i0, j0, &
         !$omp i, j, di, dj, col, node, mi, mj, ii, jj, x0, y, ay, r, g, dg, eta, &
-        !$omp rho, w, ja, wij, row)
+        !$omp rho, w, ja, wij, row, srow, drow)
+        allocate (srow(op%n1), drow(op%n1))
+        !$omp do schedule(dynamic, 8)
         do k0 = 1, op%n1
+            srow = 0; drow = 0
             i0 = mod(k0 - 1, nt) + 1; j0 = (k0 - 1)/nt + 1
             x0 = xf(:, i0, j0)
             ! smooth part (1 - eta) K by the trapezoidal rule
@@ -251,8 +262,8 @@ contains
                     call nystrom_laplace_kernels(r(1), r(2), r(3), nf(1, i, j), &
                                                  nf(2, i, j), nf(3, i, j), g, dg)
                     w = (1 - eta)*op%ht*op%hz*jf(i, j)
-                    op%single(k0, col + i) = op%single(k0, col + i) + w*g
-                    op%double(k0, col + i) = op%double(k0, col + i) + w*dg
+                    srow(col + i) = srow(col + i) + w*g
+                    drow(col + i) = drow(col + i) + w*dg
                 end do
             end do
             ! singular part eta K by the polar rule about the target
@@ -280,13 +291,17 @@ contains
                     do mi = 1, q
                         ii = modulo(i0 + oi(node) + mi - 2, nt) + 1
                         wij = w*wi(mi, node)*wj(mj, node)
-                        op%single(k0, col + ii) = op%single(k0, col + ii) + wij*g
-                        op%double(k0, col + ii) = op%double(k0, col + ii) + wij*dg
+                        srow(col + ii) = srow(col + ii) + wij*g
+                        drow(col + ii) = drow(col + ii) + wij*dg
                     end do
                 end do
             end do
+            st(:, k0) = srow; dtr(:, k0) = drow
         end do
-        !$omp end parallel do
+        !$omp end do
+        !$omp end parallel
+        op%single = transpose(st)
+        op%double = transpose(dtr)
     end subroutine
 
     subroutine toroidal_nystrom_exterior_neumann(op, g, u, status)
@@ -362,9 +377,9 @@ contains
         status = TNYS_BAD_INPUT
         if (size(u) /= op%n1 .or. size(grad, 1) /= 3 .or. size(grad, 2) /= op%n1) return
         uu = reshape(u, [op%nt, op%np])
-        ut = matmul(periodic_derivative(op%nt), uu)
+        ut = matmul(op%dt, uu)
         ! within one period zeta spans 2 pi/nfp: d/dzeta = nfp d/d(nfp zeta)
-        uz = op%nfp*transpose(matmul(periodic_derivative(op%np), transpose(uu)))
+        uz = op%nfp*transpose(matmul(op%dzp, transpose(uu)))
         do k = 1, op%n1
             associate (dut => ut(mod(k - 1, op%nt) + 1, (k - 1)/op%nt + 1), &
                        duz => uz(mod(k - 1, op%nt) + 1, (k - 1)/op%nt + 1))
@@ -536,11 +551,13 @@ contains
                                    [3, 3])
         end do
         allocate (d(6, op%n1, m))
+        !$omp parallel do default(shared) private(k, df, adot) schedule(dynamic, 1)
         do k = 1, m
             call full_turn_shape(op, xdot(:, :, k), df, adot)
             d(1:3, :, k) = xdot(:, :, k)
             d(4:6, :, k) = reshape(adot(:, :, 1:op%np), [3, op%n1])
         end do
+        !$omp end parallel do
         !$omp parallel default(shared) private(cs, ck, fs, fk, os, ok, b0, nbb, t, k0, i0, j0, &
         !$omp i, j, di, dj, col, node, mi, mj, ii, jj, p, jl, l, x0, y, ay, r, row, gs, &
         !$omp gd, ts, tk, eta, rho, a, b, vs, ws, wq)
@@ -663,7 +680,7 @@ contains
         if (size(u) /= op%n1 .or. size(udot) /= op%n1) return
         if (any(shape(xdot) /= [3, op%n1]) .or. any(shape(gdot) /= [3, op%n1])) return
         call full_turn_shape(op, xdot, df, adot, tfd, zfd)
-        dt = periodic_derivative(op%nt); dz = periodic_derivative(op%np)
+        dt = op%dt; dz = op%dzp
         uu = reshape(u, [op%nt, op%np])
         ut = matmul(dt, uu); uz = op%nfp*transpose(matmul(dz, transpose(uu)))
         uu = reshape(udot, [op%nt, op%np])
@@ -677,6 +694,29 @@ contains
                 zfd(3, i, j), utd(i, j), uzd(i, j), gdot(1, k), gdot(2, k), gdot(3, k))
         end do
         status = TNYS_OK
+    end subroutine
+
+    subroutine toroidal_nystrom_surface_gradient_jvp_many(op, u, udot, xdot, gdot, status)
+        ! toroidal_nystrom_surface_gradient_jvp for the m pairs udot(:, k),
+        ! xdot(:, :, k) at once: gdot(:, :, k).
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: u(:), udot(:, :), xdot(:, :, :)
+        real(dp), intent(out) :: gdot(:, :, :)
+        integer, intent(out) :: status
+        integer :: k, m, st, bad
+        status = TNYS_BAD_INPUT
+        m = size(udot, 2)
+        if (size(udot, 1) /= op%n1 .or. any(shape(xdot) /= [3, op%n1, m])) return
+        if (any(shape(gdot) /= [3, op%n1, m])) return
+        bad = 0
+        !$omp parallel do default(shared) private(k, st) reduction(+:bad) schedule(dynamic, 1)
+        do k = 1, m
+            call toroidal_nystrom_surface_gradient_jvp(op, u, udot(:, k), xdot(:, :, k), &
+                                                       gdot(:, :, k), st)
+            if (st /= TNYS_OK) bad = bad + 1
+        end do
+        !$omp end parallel do
+        if (bad == 0) status = TNYS_OK
     end subroutine
 
     subroutine full_turn_shape(op, xdot, df, adot, tfd, zfd)
@@ -700,7 +740,7 @@ contains
                 end do
             end do
         end do
-        dt = periodic_derivative(op%nt); dz = periodic_derivative(op%nz)
+        dt = op%dt; dz = op%dzf
         do k = 1, 3
             td(k, :, :) = matmul(dt, df(k, :, :))
             zd(k, :, :) = transpose(matmul(dz, transpose(df(k, :, :))))

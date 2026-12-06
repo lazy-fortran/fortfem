@@ -8,7 +8,7 @@ program test_toroidal_nystrom_shape_jvp
         toroidal_nystrom_operator_jvp, toroidal_nystrom_solve, &
         toroidal_nystrom_exterior_neumann, toroidal_nystrom_surface_gradient, &
         toroidal_nystrom_surface_gradient_jvp, toroidal_nystrom_operator_jvp_many, &
-        toroidal_nystrom_solve_many, TNYS_OK
+        toroidal_nystrom_solve_many, toroidal_nystrom_surface_gradient_jvp_many, TNYS_OK
     implicit none
     real(dp), parameter :: pi = acos(-1.0_dp), h = 1.0e-5_dp
     integer, parameter :: nfp = 3, nt = 32, np = 24, n1 = nt*np
@@ -16,6 +16,7 @@ program test_toroidal_nystrom_shape_jvp
     real(dp) :: x(3, n1), v(3, n1), sv(n1), kw(n1), a(n1), b(n1), u(n1), up(n1), um(n1)
     real(dp) :: du(n1), rhs(n1), gs(3, n1), gp(3, n1), gm(3, n1), gd(3, n1), ud(n1)
     real(dp) :: e_s, e_k, e_u, e_g, e_m, vm(3, n1, 3), svm(n1, 3), kwm(n1, 3), dum(n1, 3)
+    real(dp) :: gdm(3, n1, 3)
     integer :: st, k
     call surface(x, v)
     do k = 1, n1
@@ -57,13 +58,17 @@ program test_toroidal_nystrom_shape_jvp
     if (st /= TNYS_OK) error stop 'jvp many'
     call toroidal_nystrom_solve_many(op, kwm - svm, dum, st)
     if (st /= TNYS_OK) error stop 'solve many'
+    call toroidal_nystrom_surface_gradient_jvp_many(op, u, dum, vm, gdm, st)
+    if (st /= TNYS_OK) error stop 'surface gradient jvp many'
     e_m = 0
     do k = 1, 3
         call toroidal_nystrom_operator_jvp(op, vm(:, :, k), b, u, sv, kw, st)
         call toroidal_nystrom_solve(op, kw - sv, du, st)
+        call toroidal_nystrom_surface_gradient_jvp(op, u, du, vm(:, :, k), gd, st)
         e_m = max(e_m, maxval(abs(svm(:, k) - sv))/maxval(abs(sv)), &
                   maxval(abs(kwm(:, k) - kw))/maxval(abs(kw)), &
-                  maxval(abs(dum(:, k) - du))/maxval(abs(du)))
+                  maxval(abs(dum(:, k) - du))/maxval(abs(du)), &
+                  maxval(abs(gdm(:, :, k) - gd))/maxval(abs(gd)))
     end do
     print '(a,es10.2)', 'shape jvp, many directions - one at a time ', e_m
     if (e_m > 1.0e-11_dp) error stop 'shape jvp many'
