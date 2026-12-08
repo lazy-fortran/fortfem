@@ -161,3 +161,8 @@ gmsh = { tests = ["test_lab_unstructured_mesh"], inputs = ["test/data/gmsh"] }
 name = "fortfem_gs_single_layer_bench"
 source-dir = "benchmark"
 main = "fortfem_gs_single_layer_bench.f90"
+
+[[executable]]
+name = "fortfem_toroidal_nystrom_hessian_bench"
+source-dir = "benchmark"
+main = "fortfem_toroidal_nystrom_hessian_bench.f90"

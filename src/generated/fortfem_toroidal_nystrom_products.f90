@@ -163,6 +163,169 @@ end module fortfem_generated_nystrom_layer_entries_gradient
 ! Generator revision: fortsym@d917e6458ba63c3369f11c76f9bc2d429f148e96
 ! Regenerate with: cd tools/codegen && ./generate.sh
 
+module fortfem_generated_nystrom_layer_entries_hessian
+    implicit none
+    private
+    public :: nystrom_layer_entries_hessian
+contains
+
+    pure subroutine nystrom_layer_entries_hessian(rx, ry, rz, ax, ay, az, s_rx, s_ry, s_rz, s_ax, s_ay, &
+            s_az, s_rx_rx, s_rx_ry, s_rx_rz, s_rx_ax, s_rx_ay, s_rx_az, s_ry_ry, s_ry_rz, s_ry_ax, s_ry_ay, &
+            s_ry_az, s_rz_rz, s_rz_ax, s_rz_ay, s_rz_az, s_ax_ax, s_ax_ay, s_ax_az, s_ay_ay, s_ay_az, s_az_az, &
+            d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_rx_rx, d_rx_ry, d_rx_rz, d_rx_ax, d_rx_ay, d_rx_az, d_ry_ry, &
+            d_ry_rz, d_ry_ax, d_ry_ay, d_ry_az, d_rz_rz, d_rz_ax, d_rz_ay, d_rz_az)
+        use, intrinsic :: iso_fortran_env, only: dp => real64
+        implicit none
+        real(dp), intent(in) :: rx, ry, rz, ax, ay, az
+        real(dp), intent(out) :: s_rx, s_ry, s_rz, s_ax, s_ay, s_az, s_rx_rx, s_rx_ry, s_rx_rz, s_rx_ax, &
+            s_rx_ay, s_rx_az, s_ry_ry, s_ry_rz, s_ry_ax, s_ry_ay, s_ry_az, s_rz_rz, s_rz_ax, s_rz_ay, s_rz_az, &
+            s_ax_ax, s_ax_ay, s_ax_az, s_ay_ay, s_ay_az, s_az_az, d_rx, d_ry, d_rz, d_ax, d_ay, d_az, d_rx_rx, &
+            d_rx_ry, d_rx_rz, d_rx_ax, d_rx_ay, d_rx_az, d_ry_ry, d_ry_rz, d_ry_ax, d_ry_ay, d_ry_az, d_rz_rz, &
+            d_rz_ax, d_rz_ay, d_rz_az
+        real(dp) :: ax_sq, ay_sq, az_sq, norm_ax_ay_az, rx_sq, ry_sq, rz_sq, norm_sq_rx_ry_rz, &
+            norm_rx_ry_rz, inv_norm_rx_ry_rz, inv_norm_rx_ry_rz_sq, half_inv_pi, inv_norm_ax_ay_az, inv_four_pi, &
+            inv_norm_rx_ry_rz_cube, inv_norm_rx_ry_rz_sq_2, neg_prod, c_inv_pi, prod_p_prod, inv_pi, &
+            inv_norm_ax_ay_az_sq, inv_norm_ax_ay_az_cube, inv_norm_rx_ry_rz_cube_2, inv_norm_rx_ry_rz_pow5, &
+            ax_rx_p_ay_ry_p_az_rz, c3_4_inv_pi, inv_norm_rx_ry_rz_pow7, inv_norm_rx_ry_rz_pow6, &
+            four_norm_rx_ry_rz, eight_norm_rx_ry_rz, total, prod, neg_prod_2, neg_prod_3, neg_prod_4
+
+        ax_sq = ax**2
+        ay_sq = ay**2
+        az_sq = az**2
+        norm_ax_ay_az = sqrt(ax_sq + ay_sq + az_sq)
+        rx_sq = rx**2
+        ry_sq = ry**2
+        rz_sq = rz**2
+        norm_sq_rx_ry_rz = rx_sq + ry_sq + rz_sq
+        norm_rx_ry_rz = sqrt(norm_sq_rx_ry_rz)
+        inv_norm_rx_ry_rz = 1.0_dp/norm_rx_ry_rz
+        inv_norm_rx_ry_rz_sq = 1.0_dp/norm_sq_rx_ry_rz
+        half_inv_pi = 0.15915494309189535_dp
+        inv_norm_ax_ay_az = 1.0_dp/norm_ax_ay_az
+        inv_four_pi = 0.07957747154594767_dp
+        inv_norm_rx_ry_rz_cube = inv_norm_rx_ry_rz**3
+        inv_norm_rx_ry_rz_sq_2 = inv_norm_rx_ry_rz**2
+        neg_prod = -inv_norm_rx_ry_rz_sq*8
+        c_inv_pi = 0.019894367886486918_dp
+        prod_p_prod = inv_norm_rx_ry_rz_cube*32 + inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*16
+        inv_pi = 0.3183098861837907_dp
+        inv_norm_ax_ay_az_sq = inv_norm_ax_ay_az**2
+        inv_norm_ax_ay_az_cube = inv_norm_ax_ay_az**3
+        inv_norm_rx_ry_rz_cube_2 = inv_norm_rx_ry_rz**3
+        inv_norm_rx_ry_rz_pow5 = inv_norm_rx_ry_rz**5
+        ax_rx_p_ay_ry_p_az_rz = ax*rx + ay*ry + az*rz
+        c3_4_inv_pi = 0.238732414637843_dp
+        inv_norm_rx_ry_rz_pow7 = inv_norm_rx_ry_rz**7
+        inv_norm_rx_ry_rz_pow6 = inv_norm_rx_ry_rz_sq**3
+        four_norm_rx_ry_rz = norm_rx_ry_rz*4
+        eight_norm_rx_ry_rz = norm_rx_ry_rz*8
+        total = -inv_norm_rx_ry_rz*4 + inv_norm_rx_ry_rz*16
+        prod = inv_norm_rx_ry_rz_cube_2*inv_four_pi
+        neg_prod_2 = -rx*ry*inv_norm_rx_ry_rz_pow5*c3_4_inv_pi
+        neg_prod_3 = -rx*rz*inv_norm_rx_ry_rz_pow5*c3_4_inv_pi
+        neg_prod_4 = -ry*rz*inv_norm_rx_ry_rz_pow5*c3_4_inv_pi
+        s_rx = -rx*norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.5_dp*half_inv_pi
+        s_ry = -ry*norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.5_dp*half_inv_pi
+        s_rz = -rz*norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.5_dp*half_inv_pi
+        s_ax = ax*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_four_pi
+        s_ay = ay*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_four_pi
+        s_az = az*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_four_pi
+        s_rx_rx = norm_ax_ay_az*inv_norm_rx_ry_rz*(rx_sq*inv_norm_rx_ry_rz_cube*inv_norm_rx_ry_rz*16 + &
+            rx_sq*inv_norm_rx_ry_rz_sq_2*inv_norm_rx_ry_rz_sq*8 - inv_norm_rx_ry_rz_sq*8)*0.5_dp*c_inv_pi
+        s_rx_ry = rx*ry*norm_ax_ay_az*inv_norm_rx_ry_rz_sq_2*prod_p_prod*0.25_dp*c_inv_pi
+        s_rx_rz = rx*rz*norm_ax_ay_az*inv_norm_rx_ry_rz_sq_2*prod_p_prod*0.25_dp*c_inv_pi
+        s_rx_ax = -ax*rx*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.25_dp*inv_pi
+        s_rx_ay = -ay*rx*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.25_dp*inv_pi
+        s_rx_az = -az*rx*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.25_dp*inv_pi
+        s_ry_ry = norm_ax_ay_az*inv_norm_rx_ry_rz*(ry_sq*inv_norm_rx_ry_rz_cube*inv_norm_rx_ry_rz*16 + &
+            ry_sq*inv_norm_rx_ry_rz_sq_2*inv_norm_rx_ry_rz_sq*8 - inv_norm_rx_ry_rz_sq*8)*0.5_dp*c_inv_pi
+        s_ry_rz = ry*rz*norm_ax_ay_az*inv_norm_rx_ry_rz_sq_2*prod_p_prod*0.25_dp*c_inv_pi
+        s_ry_ax = -ax*ry*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.25_dp*inv_pi
+        s_ry_ay = -ay*ry*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.25_dp*inv_pi
+        s_ry_az = -az*ry*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.25_dp*inv_pi
+        s_rz_rz = norm_ax_ay_az*inv_norm_rx_ry_rz*(rz_sq*inv_norm_rx_ry_rz_cube*inv_norm_rx_ry_rz*16 + &
+            rz_sq*inv_norm_rx_ry_rz_sq_2*inv_norm_rx_ry_rz_sq*8 - inv_norm_rx_ry_rz_sq*8)*0.5_dp*c_inv_pi
+        s_rz_ax = -ax*rz*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.25_dp*inv_pi
+        s_rz_ay = -ay*rz*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.25_dp*inv_pi
+        s_rz_az = -az*rz*inv_norm_ax_ay_az*inv_norm_rx_ry_rz*inv_norm_rx_ry_rz_sq*0.25_dp*inv_pi
+        s_ax_ax = inv_norm_ax_ay_az*inv_norm_rx_ry_rz*(-ax_sq*inv_norm_ax_ay_az_sq*2 + 2)*0.5_dp* &
+            inv_four_pi
+        s_ax_ay = -ax*ay*inv_norm_ax_ay_az_cube*inv_norm_rx_ry_rz*inv_four_pi
+        s_ax_az = -ax*az*inv_norm_ax_ay_az_cube*inv_norm_rx_ry_rz*inv_four_pi
+        s_ay_ay = inv_norm_ax_ay_az*inv_norm_rx_ry_rz*(-ay_sq*inv_norm_ax_ay_az_sq*2 + 2)*0.5_dp* &
+            inv_four_pi
+        s_ay_az = -ay*az*inv_norm_ax_ay_az_cube*inv_norm_rx_ry_rz*inv_four_pi
+        s_az_az = inv_norm_ax_ay_az*inv_norm_rx_ry_rz*(-az_sq*inv_norm_ax_ay_az_sq*2 + 2)*0.5_dp* &
+            inv_four_pi
+        d_rx = ax*inv_norm_rx_ry_rz_cube_2*inv_four_pi - rx*inv_norm_rx_ry_rz_pow5* &
+            ax_rx_p_ay_ry_p_az_rz*c3_4_inv_pi
+        d_ry = ay*inv_norm_rx_ry_rz_cube_2*inv_four_pi - ry*inv_norm_rx_ry_rz_pow5* &
+            ax_rx_p_ay_ry_p_az_rz*c3_4_inv_pi
+        d_rz = az*inv_norm_rx_ry_rz_cube_2*inv_four_pi - rz*inv_norm_rx_ry_rz_pow5* &
+            ax_rx_p_ay_ry_p_az_rz*c3_4_inv_pi
+        d_ax = rx*inv_norm_rx_ry_rz_cube_2*inv_four_pi
+        d_ay = ry*inv_norm_rx_ry_rz_cube_2*inv_four_pi
+        d_az = rz*inv_norm_rx_ry_rz_cube_2*inv_four_pi
+        d_rx_rx = (-ax*rx*inv_norm_rx_ry_rz_pow5*24 + rx_sq*inv_norm_rx_ry_rz_pow7* &
+            ax_rx_p_ay_ry_p_az_rz*72 - inv_norm_rx_ry_rz_pow6*ax_rx_p_ay_ry_p_az_rz*(four_norm_rx_ry_rz + &
+            eight_norm_rx_ry_rz - rx_sq*inv_norm_rx_ry_rz*4 + rx_sq*inv_norm_rx_ry_rz*16))*c_inv_pi
+        d_rx_ry = (-ax*ry*inv_norm_rx_ry_rz_pow5*12 - ay*rx*inv_norm_rx_ry_rz_pow5*12 + rx*ry* &
+            inv_norm_rx_ry_rz_pow7*ax_rx_p_ay_ry_p_az_rz*72 - rx*ry*inv_norm_rx_ry_rz_pow6* &
+            ax_rx_p_ay_ry_p_az_rz*total)*c_inv_pi
+        d_rx_rz = (-ax*rz*inv_norm_rx_ry_rz_pow5*12 - az*rx*inv_norm_rx_ry_rz_pow5*12 + rx*rz* &
+            inv_norm_rx_ry_rz_pow7*ax_rx_p_ay_ry_p_az_rz*72 - rx*rz*inv_norm_rx_ry_rz_pow6* &
+            ax_rx_p_ay_ry_p_az_rz*total)*c_inv_pi
+        d_rx_ax = -rx_sq*inv_norm_rx_ry_rz_pow5*c3_4_inv_pi + prod
+        d_rx_ay = neg_prod_2
+        d_rx_az = neg_prod_3
+        d_ry_ry = (-ay*ry*inv_norm_rx_ry_rz_pow5*24 + ry_sq*inv_norm_rx_ry_rz_pow7* &
+            ax_rx_p_ay_ry_p_az_rz*72 - inv_norm_rx_ry_rz_pow6*ax_rx_p_ay_ry_p_az_rz*(four_norm_rx_ry_rz + &
+            eight_norm_rx_ry_rz - ry_sq*inv_norm_rx_ry_rz*4 + ry_sq*inv_norm_rx_ry_rz*16))*c_inv_pi
+        d_ry_rz = (-ay*rz*inv_norm_rx_ry_rz_pow5*12 - az*ry*inv_norm_rx_ry_rz_pow5*12 + ry*rz* &
+            inv_norm_rx_ry_rz_pow7*ax_rx_p_ay_ry_p_az_rz*72 - ry*rz*inv_norm_rx_ry_rz_pow6* &
+            ax_rx_p_ay_ry_p_az_rz*total)*c_inv_pi
+        d_ry_ax = neg_prod_2
+        d_ry_ay = -ry_sq*inv_norm_rx_ry_rz_pow5*c3_4_inv_pi + prod
+        d_ry_az = neg_prod_4
+        d_rz_rz = (-az*rz*inv_norm_rx_ry_rz_pow5*24 + rz_sq*inv_norm_rx_ry_rz_pow7* &
+            ax_rx_p_ay_ry_p_az_rz*72 - inv_norm_rx_ry_rz_pow6*ax_rx_p_ay_ry_p_az_rz*(four_norm_rx_ry_rz + &
+            eight_norm_rx_ry_rz - rz_sq*inv_norm_rx_ry_rz*4 + rz_sq*inv_norm_rx_ry_rz*16))*c_inv_pi
+        d_rz_ax = neg_prod_3
+        d_rz_ay = neg_prod_4
+        d_rz_az = -rz_sq*inv_norm_rx_ry_rz_pow5*c3_4_inv_pi + prod
+
+    end subroutine nystrom_layer_entries_hessian
+
+end module fortfem_generated_nystrom_layer_entries_hessian
+! Generated by fortsym. Do not edit.
+! Generator: gen_toroidal_nystrom_products
+! Generator revision: fortsym@d917e6458ba63c3369f11c76f9bc2d429f148e96
+! Regenerate with: cd tools/codegen && ./generate.sh
+
+module fortfem_generated_nystrom_area_normal_second
+    implicit none
+    private
+    public :: nystrom_area_normal_second
+contains
+
+    pure subroutine nystrom_area_normal_second(gx, gy, gz, zx_dot, zy_dot, zz_dot, qx, qy, qz)
+        use, intrinsic :: iso_fortran_env, only: dp => real64
+        implicit none
+        real(dp), intent(in) :: gx, gy, gz, zx_dot, zy_dot, zz_dot
+        real(dp), intent(out) :: qx, qy, qz
+
+        qx = -gy*zz_dot + gz*zy_dot
+        qy = gx*zz_dot - gz*zx_dot
+        qz = -gx*zy_dot + gy*zx_dot
+
+    end subroutine nystrom_area_normal_second
+
+end module fortfem_generated_nystrom_area_normal_second
+! Generated by fortsym. Do not edit.
+! Generator: gen_toroidal_nystrom_products
+! Generator revision: fortsym@d917e6458ba63c3369f11c76f9bc2d429f148e96
+! Regenerate with: cd tools/codegen && ./generate.sh
+
 module fortfem_generated_nystrom_surface_gradient_point
     implicit none
     private

@@ -36,6 +36,9 @@ module fortfem_toroidal_nystrom
         nystrom_surface_gradient_point
     use fortfem_generated_nystrom_surface_gradient_point_jvp, only: &
         nystrom_surface_gradient_point_jvp
+    use fortfem_generated_nystrom_layer_entries_hessian, only: &
+        nystrom_layer_entries_hessian
+    use fortfem_generated_nystrom_area_normal_second, only: nystrom_area_normal_second
     implicit none
     private
     public :: toroidal_nystrom_t, toroidal_nystrom_build
@@ -45,10 +48,24 @@ module fortfem_toroidal_nystrom
     public :: toroidal_nystrom_solve, toroidal_nystrom_operator_jvp
     public :: toroidal_nystrom_solve_many, toroidal_nystrom_operator_jvp_many
     public :: toroidal_nystrom_surface_gradient_jvp, toroidal_nystrom_surface_gradient_jvp_many
+    public :: toroidal_nystrom_operator_jvp_transpose_many
+    public :: toroidal_nystrom_operator_hessian_many
     public :: TNYS_OK, TNYS_BAD_INPUT, TNYS_SINGULAR
 
     integer, parameter :: TNYS_OK = 0, TNYS_BAD_INPUT = 1, TNYS_SINGULAR = 2
     real(dp), parameter :: pi = acos(-1.0_dp)
+    ! packed upper triangle of a symmetric 6 x 6 block in (r, A): the index of
+    ! (e, f), the pair (pe, pf) of an index, and the sign of the block in the
+    ! source variables (y, A) for r = x - y
+    integer, parameter :: hp(6, 6) = reshape([1, 2, 3, 4, 5, 6, 2, 7, 8, 9, 10, 11, &
+        3, 8, 12, 13, 14, 15, 4, 9, 13, 16, 17, 18, 5, 10, 14, 17, 19, 20, &
+        6, 11, 15, 18, 20, 21], [6, 6])
+    integer, parameter :: pe(21) = [1, 1, 1, 1, 1, 1, 2, 2, 2, 2, 2, 3, 3, 3, 3, 4, 4, &
+        4, 5, 5, 6]
+    integer, parameter :: pf(21) = [1, 2, 3, 4, 5, 6, 2, 3, 4, 5, 6, 3, 4, 5, 6, 4, 5, &
+        6, 5, 6, 6]
+    real(dp), parameter :: psgn(21) = [1, 1, 1, -1, -1, -1, 1, 1, -1, -1, -1, 1, -1, &
+        -1, -1, 1, 1, 1, 1, 1, 1]
 
     interface
         subroutine dgetrf(m, n, a, lda, ipiv, info)
@@ -90,6 +107,9 @@ module fortfem_toroidal_nystrom
         ! polar pattern of the singular part, kept for the shape derivative
         real(dp), allocatable :: xf(:, :, :), tf(:, :, :), zf(:, :, :), af(:, :, :)
         real(dp), allocatable :: wi(:, :), wj(:, :), wpol(:)
+        ! zeta position of each polar node in its stencil (wj = Lagrange
+        ! weights at fz on the nodes 0, ..., q - 1)
+        real(dp), allocatable :: fz(:)
         integer, allocatable :: oi(:), oj(:)
         real(dp) :: r0 = 0
         integer :: q = 0
@@ -206,7 +226,7 @@ contains
         real(dp), intent(in) :: xf(:, :, :), tf(:, :, :), zf(:, :, :), nf(:, :, :)
         real(dp), intent(in) :: jf(:, :), r0, gx(:), gw(:)
         integer, intent(in) :: na, q
-        real(dp), allocatable :: an(:, :, :), wi(:, :), wj(:, :), wpol(:)
+        real(dp), allocatable :: an(:, :, :), wi(:, :), wj(:, :), wpol(:), fz(:)
         ! rows accumulated in contiguous buffers, stored transposed (column k0)
         real(dp), allocatable :: srow(:), drow(:), st(:, :), dtr(:, :), geo(:, :, :)
         integer, allocatable :: oi(:), oj(:)
@@ -225,7 +245,8 @@ contains
             end do
         end do
         nnode = na*size(gx)
-        allocate (wi(q, nnode), wj(q, nnode), wpol(nnode), oi(nnode), oj(nnode))
+        allocate (wi(q, nnode), wj(q, nnode), wpol(nnode), fz(nnode), oi(nnode), &
+            oj(nnode))
         node = 0
         do a = 1, na
             alpha = 2*pi*(a - 1)/na
@@ -235,13 +256,14 @@ contains
                 pi_ = r0*gx(b)*cos(alpha); pj = r0*gx(b)*sin(alpha)
                 oi(node) = floor(pi_) - q/2 + 1; oj(node) = floor(pj) - q/2 + 1
                 call lagrange_weights(pi_ - oi(node), q, wi(:, node))
-                call lagrange_weights(pj - oj(node), q, wj(:, node))
+                fz(node) = pj - oj(node)
+                call lagrange_weights(fz(node), q, wj(:, node))
                 ! d theta d zeta = ht hz r0^2 rho d rho d alpha
                 wpol(node) = op%ht*op%hz*r0*r0*gx(b)*gw(b)*(2*pi/na)*eta
             end do
         end do
         op%xf = xf; op%tf = tf; op%zf = zf; op%af = an
-        op%wi = wi; op%wj = wj; op%wpol = wpol; op%oi = oi; op%oj = oj
+        op%wi = wi; op%wj = wj; op%wpol = wpol; op%fz = fz; op%oi = oi; op%oj = oj
         op%r0 = r0; op%q = q
         allocate (st(op%n1, op%n1), dtr(op%n1, op%n1), op%pgeo(6, nnode, op%n1))
         ! position and area normal side by side: one contiguous gather per point
@@ -689,6 +711,741 @@ contains
         status = TNYS_OK
     end subroutine
 
+    subroutine toroidal_nystrom_operator_jvp_transpose_many(op, xdot, v, w, sv, kw, &
+        status)
+        ! Transposed shape derivatives along the m displacements xdot(3, n1, m):
+        ! sv(:, c) = (dS . xdot(:, :, c))^T v and kw(:, c) = (dK . xdot(:, :, c))^T w,
+        ! with the quadrature pattern of toroidal_nystrom_operator_jvp_many.
+        ! Column l of an operator collects the smooth entries with source l and
+        ! the polar entries whose stencil holds l. The target and smooth parts
+        ! are gathered per target and applied in one matrix product; a polar
+        ! entry also depends on the other nodes of its stencil, which couples l
+        ! to its stencil neighbours (polar_pairs).
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: xdot(:, :, :), v(:), w(:)
+        real(dp), intent(out) :: sv(:, :), kw(:, :)
+        integer, intent(out) :: status
+        integer, parameter :: nb = 16
+        real(dp), allocatable :: d(:, :, :), xc(:, :, :), es(:, :), ek(:, :)
+        real(dp), allocatable :: rot(:, :, :)
+        real(dp), allocatable :: osl(:, :), okl(:, :), esl(:, :), ekl(:, :)
+        real(dp), allocatable :: cs(:, :, :), ck(:, :, :)
+        integer :: m, n1, b0, nbb, l, c
+        status = TNYS_BAD_INPUT
+        if (.not. allocated(op%af)) return
+        m = size(xdot, 3); n1 = op%n1
+        if (size(xdot, 1) /= 3 .or. size(xdot, 2) /= n1) return
+        if (size(v) /= n1 .or. size(w) /= n1) return
+        if (any(shape(sv) /= [n1, m]) .or. any(shape(kw) /= [n1, m])) return
+        call column_tangents(op, xdot, d)
+        xc = xdot
+        rot = period_rotations(op%nfp)
+        allocate (es(6, n1), ek(6, n1))
+        sv = 0; kw = 0; es = 0; ek = 0
+        !$omp parallel default(shared) private(osl, okl, esl, ekl, cs, ck, b0, nbb)
+        allocate (osl(n1, m), okl(n1, m), esl(6, n1), ekl(6, n1))
+        allocate (cs(3, nb, n1), ck(3, nb, n1))
+        osl = 0; okl = 0; esl = 0; ekl = 0
+        !$omp do schedule(dynamic, 1)
+        do b0 = 1, n1, nb
+            nbb = min(nb, n1 - b0 + 1)
+            call transpose_targets(op, v, w, rot, b0, nbb, cs, ck, esl, ekl)
+            call dgemm('T', 'N', n1, m, 3*nbb, 1.0_dp, cs, 3*nb, xc(1, b0, 1), 3*n1, &
+                       1.0_dp, osl, n1)
+            call dgemm('T', 'N', n1, m, 3*nbb, 1.0_dp, ck, 3*nb, xc(1, b0, 1), 3*n1, &
+                       1.0_dp, okl, n1)
+        end do
+        !$omp end do
+        !$omp critical
+        sv = sv + osl; kw = kw + okl; es = es + esl; ek = ek + ekl
+        !$omp end critical
+        !$omp end parallel
+        do c = 1, m
+            do l = 1, n1
+                sv(l, c) = sv(l, c) + dot_product(es(:, l), d(:, l, c))
+                kw(l, c) = kw(l, c) + dot_product(ek(:, l), d(:, l, c))
+            end do
+        end do
+        call polar_pairs(op, d, v, v, 1, 2, rot, out=sv)
+        call polar_pairs(op, d, w, w, 2, 2, rot, out=kw)
+        status = TNYS_OK
+    end subroutine
+
+    subroutine transpose_targets(op, v, w, rot, b0, nbb, cs, ck, es, ek)
+        ! For the targets k0 = b0 + t - 1, t = 1, ..., nbb: cs(:, t, l) the
+        ! gradient in x_k0 of v_k0 S(k0, l) (ck: w_k0 K(k0, l)); es(:, l) collects
+        ! the gradient in (x_l, A_l) of the smooth entries v_k0 S(k0, l).
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: v(:), w(:), rot(:, :, :)
+        integer, intent(in) :: b0, nbb
+        real(dp), intent(out) :: cs(:, :, :), ck(:, :, :)
+        real(dp), intent(inout) :: es(:, :), ek(:, :)
+        real(dp) :: x0(3), x0p(3), gs(6), gd(6), gr(3), gq(3), eta, rho, wg, a, b, &
+            wq, c, sn
+        integer :: t, k0, i0, j0, p, jl, j, dj, col, i, di, l, node, mi, mj, jj
+        integer :: nt, nz, q
+        integer, allocatable :: wt(:), wz(:)
+        nt = op%nt; nz = op%nz; q = op%q
+        call wrap_tables(op, wt, wz)
+        cs = 0; ck = 0
+        do t = 1, nbb
+            k0 = b0 + t - 1
+            i0 = mod(k0 - 1, nt) + 1; j0 = (k0 - 1)/nt + 1
+            x0 = op%xf(:, i0, j0)
+            ! smooth part in the frame of each period, as in operator_jvp_many
+            do p = 1, op%nfp
+                c = rot(1, 1, p); sn = rot(2, 1, p)
+                x0p = matmul(transpose(rot(:, :, p)), x0)
+                do jl = 1, op%np
+                    j = (p - 1)*op%np + jl
+                    dj = wrap(j - j0, nz)
+                    col = (jl - 1)*nt
+                    do i = 1, nt
+                        di = wrap(i - i0, nt)
+                        rho = sqrt(real(di*di + dj*dj, dp))/op%r0
+                        eta = 0
+                        if (rho < 1) call nystrom_partition_of_unity(rho, eta)
+                        if (eta >= 1) cycle
+                        l = col + i
+                        call layer_gradient(x0p - op%xf(:, i, jl), op%af(:, i, jl), &
+                            gs, gd)
+                        gr = gs(1:3); gq = gd(1:3)
+                        wg = (1 - eta)*op%ht*op%hz
+                        a = v(k0)*wg; b = w(k0)*wg
+                        if (p > 1) then
+                            gs(1:2) = [c*gs(1) - sn*gs(2), sn*gs(1) + c*gs(2)]
+                            gd(1:2) = [c*gd(1) - sn*gd(2), sn*gd(1) + c*gd(2)]
+                        end if
+                        cs(:, t, l) = cs(:, t, l) + a*gs(1:3)
+                        ck(:, t, l) = ck(:, t, l) + b*gd(1:3)
+                        es(1:3, l) = es(1:3, l) - a*gr(1:3)
+                        es(4:6, l) = es(4:6, l) + a*gs(4:6)
+                        ek(1:3, l) = ek(1:3, l) - b*gq(1:3)
+                        ek(4:6, l) = ek(4:6, l) + b*gd(4:6)
+                    end do
+                end do
+            end do
+            do node = 1, size(op%wpol)
+                call layer_gradient(x0 - op%pgeo(1:3, node, k0), &
+                                    op%pgeo(4:6, node, k0), gs, gd)
+                a = v(k0)*op%wpol(node); b = w(k0)*op%wpol(node)
+                do mj = 1, q
+                    jj = wz(j0 + op%oj(node) + mj - 2)
+                    col = mod(jj - 1, op%np)*nt
+                    do mi = 1, q
+                        l = col + wt(i0 + op%oi(node) + mi - 2)
+                        wq = op%wi(mi, node)*op%wj(mj, node)
+                        cs(:, t, l) = cs(:, t, l) + wq*a*gs(1:3)
+                        ck(:, t, l) = ck(:, t, l) + wq*b*gd(1:3)
+                    end do
+                end do
+            end do
+        end do
+    end subroutine
+
+    subroutine toroidal_nystrom_operator_hessian_many(op, xdot, sl, sr, kl, kr, &
+                                                      hs, hk, status)
+        ! Second shape derivatives of the discrete operators along the m
+        ! displacements xdot(3, n1, m), contracted with two densities each:
+        ! hs(c, e) = sl^T (d2S[xdot_c, xdot_e]) sr and
+        ! hk(c, e) = kl^T (d2K[xdot_c, xdot_e]) kr, with the quadrature pattern of
+        ! toroidal_nystrom_operator_jvp_many.
+        ! An entry is the generated leaf of r = x - y and the area normal A at
+        ! the source; y and A of a polar node are Lagrange interpolants and A is
+        ! bilinear in the tangents. The second derivative is the leaf Hessian on
+        ! the tangents (dr, dA) plus the leaf gradient on the second tangent of
+        ! A. The blocks between a target and all source nodes are gathered per
+        ! target and applied to the displacements in one matrix product, the
+        ! blocks between two nodes of one polar stencil as node pairs over all
+        ! targets (polar_pairs). hs and hk are symmetric by construction.
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: xdot(:, :, :), sl(:), sr(:), kl(:), kr(:)
+        real(dp), intent(out) :: hs(:, :), hk(:, :)
+        integer, intent(out) :: status
+        integer, parameter :: nb = 4
+        real(dp), allocatable :: d(:, :, :), td(:, :, :), zd(:, :, :), xc(:, :, :)
+        real(dp), allocatable :: rot(:, :, :), qs(:, :, :), qk(:, :, :)
+        real(dp), allocatable :: mhs(:, :), mhk(:, :), gas(:, :), gak(:, :)
+        real(dp), allocatable :: sss(:, :), ssk(:, :), msl(:, :), mkl(:, :)
+        real(dp), allocatable :: gasl(:, :), gakl(:, :), sssl(:, :), sskl(:, :)
+        real(dp), allocatable :: bt(:, :), et(:, :)
+        integer :: m, n1, b0, nbb, l, c
+        status = TNYS_BAD_INPUT
+        if (.not. allocated(op%af)) return
+        m = size(xdot, 3); n1 = op%n1
+        if (size(xdot, 1) /= 3 .or. size(xdot, 2) /= n1) return
+        if (size(sl) /= n1 .or. size(sr) /= n1) return
+        if (size(kl) /= n1 .or. size(kr) /= n1) return
+        if (any(shape(hs) /= [m, m]) .or. any(shape(hk) /= [m, m])) return
+        call column_tangents(op, xdot, d, td, zd)
+        xc = xdot
+        rot = period_rotations(op%nfp)
+        allocate (mhs(m, m), mhk(m, m), gas(3, n1), gak(3, n1), sss(21, n1), ssk(21, &
+            n1))
+        mhs = 0; mhk = 0; gas = 0; gak = 0; sss = 0; ssk = 0
+        !$omp parallel default(shared) private(msl, mkl, gasl, gakl, sssl, sskl, bt, &
+        !$omp et, b0, nbb)
+        allocate (msl(m, m), mkl(m, m), gasl(3, n1), gakl(3, n1), sssl(21, n1), &
+            sskl(21, n1))
+        allocate (bt(6*n1, 6*nb), et(m, 6*nb))
+        msl = 0; mkl = 0; gasl = 0; gakl = 0; sssl = 0; sskl = 0
+        !$omp do schedule(dynamic, 1)
+        do b0 = 1, n1, nb
+            nbb = min(nb, n1 - b0 + 1)
+            call hessian_targets(op, sl, sr, kl, kr, rot, b0, nbb, bt, gasl, gakl, &
+                sssl, sskl)
+            ! the target-source blocks of both operators: X^T (B D) over the block
+            call dgemm('T', 'N', m, 6*nb, 6*n1, 1.0_dp, d, 6*n1, bt, 6*n1, 0.0_dp, &
+                et, m)
+            call dgemm('N', 'N', m, m, 3*nbb, 1.0_dp, et, m, xc(1, b0, 1), 3*n1, &
+                       1.0_dp, msl, m)
+            call dgemm('N', 'N', m, m, 3*nbb, 1.0_dp, et(1, 3*nb + 1), m, &
+                       xc(1, b0, 1), 3*n1, 1.0_dp, mkl, m)
+        end do
+        !$omp end do
+        !$omp critical
+        mhs = mhs + msl; mhk = mhk + mkl; gas = gas + gasl; gak = gak + gakl
+        sss = sss + sssl; ssk = ssk + sskl
+        !$omp end critical
+        !$omp end parallel
+        ! gradient in A on the second tangent of A: orientation g . (X_theta' x
+        ! X_zeta'')
+        allocate (qs(3, n1, m), qk(3, n1, m))
+        do c = 1, m
+            do l = 1, n1
+                call nystrom_area_normal_second(gas(1, l), gas(2, l), gas(3, l), &
+                    zd(1, l, c), zd(2, l, c), zd(3, l, c), qs(1, l, c), qs(2, l, c), &
+                        qs(3, l, c))
+                call nystrom_area_normal_second(gak(1, l), gak(2, l), gak(3, l), &
+                    zd(1, l, c), zd(2, l, c), zd(3, l, c), qk(1, l, c), qk(2, l, c), &
+                        qk(3, l, c))
+            end do
+        end do
+        call dgemm('T', 'N', m, m, 3*n1, op%orientation, td, 3*n1, qs, 3*n1, 1.0_dp, &
+            mhs, m)
+        call dgemm('T', 'N', m, m, 3*n1, op%orientation, td, 3*n1, qk, 3*n1, 1.0_dp, &
+            mhk, m)
+        call polar_pairs(op, d, sl, sr, 1, 1, rot, sdiag=sss, mh=mhs)
+        call polar_pairs(op, d, kl, kr, 2, 1, rot, sdiag=ssk, mh=mhk)
+        hs = mhs + transpose(mhs)
+        hk = mhk + transpose(mhk)
+        status = TNYS_OK
+    end subroutine
+
+    subroutine hessian_targets(op, sl, sr, kl, kr, rot, b0, nbb, b, gas, gak, sss, ssk)
+        ! For the targets k0 = b0 + t - 1, t = 1, ..., nbb, with F = sl^T S sr:
+        ! b(6 (l - 1) + e, 3 (t - 1) + a) = d2F/(dx_k0,a dz_l,e), z_l = (x_l, A_l)
+        ! of period 0, and the columns 3 nb + 3 (t - 1) + a likewise for
+        ! G = kl^T K kr (nb = size(b, 2)/6). The target-target blocks are added
+        ! to sss(:, k0), the source-source blocks of the smooth part to
+        ! sss(:, l) (packed, hp, without the source signs psgn), the gradients
+        ! in A_l to gas(:, l); ssk, gak for G.
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: sl(:), sr(:), kl(:), kr(:), rot(:, :, :)
+        integer, intent(in) :: b0, nbb
+        real(dp), intent(out) :: b(:, :)
+        real(dp), intent(inout) :: gas(:, :), gak(:, :), sss(:, :), ssk(:, :)
+        real(dp) :: x0(3), x0p(3), gs(6), gd(6), hs(21), hd(21), ms(3, 6), mk(3, 6)
+        real(dp) :: tts(3, 3), ttk(3, 3), tps(3, 3), tpk(3, 3), rp(3, 3), row(6)
+        real(dp) :: eta, rho, wg, as, ak, vs, ws, gsr(3), gkr(3), c, sn
+        integer :: t, k0, i0, j0, p, jl, j, dj, col, i, di, l, node, mi, mj, jj, e
+        integer :: nt, nz, q, nb, pr, cs, ck, i1, nseg, seg, mlo, mhi, k
+        integer, allocatable :: wt(:), wz(:)
+        nt = op%nt; nz = op%nz; q = op%q; nb = size(b, 2)/6
+        call wrap_tables(op, wt, wz)
+        b = 0
+        do t = 1, nbb
+            k0 = b0 + t - 1
+            i0 = mod(k0 - 1, nt) + 1; j0 = (k0 - 1)/nt + 1
+            x0 = op%xf(:, i0, j0)
+            cs = 3*(t - 1); ck = 3*nb + 3*(t - 1)
+            tts = 0; ttk = 0
+            ! smooth part in the frame of each period: r = R_p^T x0 - y, so the
+            ! source blocks come out folded and the target ones turn by R_p
+            do p = 1, op%nfp
+                rp = rot(:, :, p); c = rp(1, 1); sn = rp(2, 1)
+                x0p = matmul(transpose(rp), x0)
+                tps = 0; tpk = 0
+                do jl = 1, op%np
+                    j = (p - 1)*op%np + jl
+                    dj = wrap(j - j0, nz)
+                    col = (jl - 1)*nt
+                    do i = 1, nt
+                        di = wrap(i - i0, nt)
+                        rho = sqrt(real(di*di + dj*dj, dp))/op%r0
+                        eta = 0
+                        if (rho < 1) call nystrom_partition_of_unity(rho, eta)
+                        if (eta >= 1) cycle
+                        l = col + i
+                        wg = (1 - eta)*op%ht*op%hz
+                        as = sl(k0)*wg*sr(l); ak = kl(k0)*wg*kr(l)
+                        call layer_hessian(x0p - op%xf(:, i, jl), op%af(:, i, jl), &
+                                           gs, gd, hs, hd)
+                        call add_rr(tps, as, hs); call add_rr(tpk, ak, hd)
+                        ms = target_block(as, hs); mk = target_block(ak, hd)
+                        if (p > 1) then
+                            row = ms(1, :); ms(1, :) = c*row - sn*ms(2, :)
+                            ms(2, :) = sn*row + c*ms(2, :)
+                            row = mk(1, :); mk(1, :) = c*row - sn*mk(2, :)
+                            mk(2, :) = sn*row + c*mk(2, :)
+                        end if
+                        do e = 1, 3
+                            b(6*l - 5:6*l, cs + e) = b(6*l - 5:6*l, cs + e) + ms(e, :)
+                            b(6*l - 5:6*l, ck + e) = b(6*l - 5:6*l, ck + e) + mk(e, :)
+                        end do
+                        sss(:, l) = sss(:, l) + as*hs
+                        ssk(1:15, l) = ssk(1:15, l) + ak*hd(1:15)
+                        gas(:, l) = gas(:, l) + as*gs(4:6)
+                        gak(:, l) = gak(:, l) + ak*gd(4:6)
+                    end do
+                end do
+                tts = tts + matmul(rp, matmul(tps, transpose(rp)))
+                ttk = ttk + matmul(rp, matmul(tpk, transpose(rp)))
+            end do
+            ! polar part: y and A interpolated from the stencil, whose rows lie in
+            ! the period pr of jj, rotated back by R^T. A stencil row is one or,
+            ! across theta = 0, two runs of consecutive nodes.
+            do node = 1, size(op%wpol)
+                call layer_hessian(x0 - op%pgeo(1:3, node, k0), op%pgeo(4:6, node, &
+                    k0), &
+                                   gs, gd, hs, hd)
+                i1 = wt(i0 + op%oi(node) - 1)
+                nseg = merge(1, 2, i1 + q - 1 <= nt)
+                vs = 0; ws = 0
+                do mj = 1, q
+                    jj = wz(j0 + op%oj(node) + mj - 2)
+                    col = mod(jj - 1, op%np)*nt
+                    do mi = 1, q
+                        l = col + wt(i0 + op%oi(node) + mi - 2)
+                        vs = vs + op%wi(mi, node)*op%wj(mj, node)*sr(l)
+                        ws = ws + op%wi(mi, node)*op%wj(mj, node)*kr(l)
+                    end do
+                end do
+                as = sl(k0)*op%wpol(node)*vs; ak = kl(k0)*op%wpol(node)*ws
+                call add_rr(tts, as, hs); call add_rr(ttk, ak, hd)
+                do mj = 1, q
+                    jj = wz(j0 + op%oj(node) + mj - 2)
+                    col = mod(jj - 1, op%np)*nt
+                    pr = (jj - 1)/op%np + 1
+                    ms = target_block(op%wj(mj, node)*as, hs)
+                    mk = target_block(op%wj(mj, node)*ak, hd)
+                    gsr = op%wj(mj, node)*as*gs(4:6); gkr = op%wj(mj, node)*ak*gd(4:6)
+                    if (pr > 1) then
+                        rp = rot(:, :, pr)
+                        ms(:, 1:3) = matmul(ms(:, 1:3), rp)
+                        ms(:, 4:6) = matmul(ms(:, 4:6), rp)
+                        mk(:, 1:3) = matmul(mk(:, 1:3), rp)
+                        mk(:, 4:6) = matmul(mk(:, 4:6), rp)
+                        gsr = matmul(transpose(rp), gsr)
+                        gkr = matmul(transpose(rp), gkr)
+                    end if
+                    do seg = 1, nseg
+                        if (seg == 1) then
+                            mlo = 1; mhi = min(q, nt - i1 + 1); l = col + i1
+                        else
+                            mlo = nt - i1 + 2; mhi = q; l = col + 1
+                        end if
+                        do e = 1, 3
+                            k = 6*l - 5
+                            do mi = mlo, mhi
+                                b(k:k + 5, cs + e) = b(k:k + 5, cs + e) + op%wi(mi, &
+                                    node)*ms(e, :)
+                                b(k:k + 5, ck + e) = b(k:k + 5, ck + e) + op%wi(mi, &
+                                    node)*mk(e, :)
+                                k = k + 6
+                            end do
+                        end do
+                        k = l
+                        do mi = mlo, mhi
+                            gas(:, k) = gas(:, k) + op%wi(mi, node)*gsr
+                            gak(:, k) = gak(:, k) + op%wi(mi, node)*gkr
+                            k = k + 1
+                        end do
+                    end do
+                end do
+            end do
+            do e = 1, 3
+                do j = e, 3
+                    sss(hp(e, j), k0) = sss(hp(e, j), k0) + tts(e, j)
+                    ssk(hp(e, j), k0) = ssk(hp(e, j), k0) + ttk(e, j)
+                end do
+            end do
+        end do
+    end subroutine
+
+    pure function target_block(a, h) result(blk)
+        ! a d2e/(dr d(y, A)) of the leaf for r = x - y: a [-h_rr | h_rA]
+        real(dp), intent(in) :: a, h(21)
+        real(dp) :: blk(3, 6)
+        blk(1, 1) = -a*h(1); blk(2, 1) = -a*h(2); blk(3, 1) = -a*h(3)
+        blk(1, 2) = -a*h(2); blk(2, 2) = -a*h(7); blk(3, 2) = -a*h(8)
+        blk(1, 3) = -a*h(3); blk(2, 3) = -a*h(8); blk(3, 3) = -a*h(12)
+        blk(1, 4) = a*h(4); blk(2, 4) = a*h(9); blk(3, 4) = a*h(13)
+        blk(1, 5) = a*h(5); blk(2, 5) = a*h(10); blk(3, 5) = a*h(14)
+        blk(1, 6) = a*h(6); blk(2, 6) = a*h(11); blk(3, 6) = a*h(15)
+    end function
+
+    pure subroutine add_rr(t, a, h)
+        ! t += a h_rr (h packed, hp)
+        real(dp), intent(inout) :: t(3, 3)
+        real(dp), intent(in) :: a, h(21)
+        t(:, 1) = t(:, 1) + a*[h(1), h(2), h(3)]
+        t(:, 2) = t(:, 2) + a*[h(2), h(7), h(8)]
+        t(:, 3) = t(:, 3) + a*[h(3), h(8), h(12)]
+    end subroutine
+
+    subroutine polar_pairs(op, d, left, right, which, mode, rot, sdiag, mh, out)
+        ! A polar entry of target k0 at node nu weights the stencil node s with
+        ! W(s) = wi wj, so its second derivative (mode 1) and its transposed
+        ! first derivative (mode 2) pair two nodes s, s' = s + delta of one
+        ! stencil with W(s) W(s'), |delta| < q per index. These pair blocks P(s,
+        ! s + delta) of the operator which (1: S, 2: K) are gathered over all
+        ! targets and nodes row by row on the full turn and applied to the
+        ! rotated displacements d (6, n1, m) at once:
+        !   mode 1, F = left^T op right: mh += sum d(s)^T P d(s + delta) over the
+        !       half plane of delta, delta = 0 halved, P the blocks of the leaf
+        !       Hessian in the source variables; sdiag(:, l) adds the blocks
+        !       collected on the diagonal of node l of period 0;
+        !   mode 2: out(l(s), :) += sum P . d(s + delta), P = left_k0 times the
+        !       leaf gradient in the source variables.
+        ! The theta pass runs per node. In zeta, wj(m) wj(m + dj) is a
+        ! polynomial of degree 2 q - 2 in the node's stencil position fz, so it
+        ! equals its interpolant on 2 q - 1 points, and the zeta pass runs once
+        ! per point instead of once per node.
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: d(:, :, :), left(:), right(:), rot(:, :, :)
+        integer, intent(in) :: which, mode
+        real(dp), intent(in), optional :: sdiag(:, :)
+        real(dp), intent(inout), optional :: mh(:, :), out(:, :)
+        real(dp), allocatable :: tc(:), utab(:, :, :), lam(:, :), lw(:), dx(:, :, :, :)
+        real(dp), allocatable :: gb(:, :, :, :, :), fx(:, :, :), g(:, :, :)
+        real(dp), allocatable :: h(:, :, :, :)
+        real(dp), allocatable :: zc(:, :, :), dz(:, :, :), mloc(:, :)
+        integer :: nt, np, q, nb, ncomp, dilo, m, nnode, alo, ahi, zlo, zhi, shlo, shhi
+        integer :: chunk, nw, n, k, mj, dj, node, z, zr, p, c, i, l, z1, z2, a2
+        integer :: adone, a
+        nt = op%nt; np = op%np; q = op%q; nb = 2*q - 1; m = size(d, 3)
+        nnode = size(op%wpol)
+        if (mode == 1) then
+            ncomp = merge(21, 15, which == 1); dilo = 0
+        else
+            ncomp = 6; dilo = -(q - 1)
+        end if
+        ! interpolation points of the stencil position, the pair weights there
+        ! and the Lagrange basis at every node's position
+        allocate (tc(nb), utab(nb, q, -(q - 1):q - 1), lam(nb, nnode), lw(q))
+        utab = 0
+        do n = 1, nb
+            tc(n) = q/2 - 0.5_dp + 0.5_dp*cos(pi*(2*n - 1)/(2*nb))
+            call lagrange_weights(tc(n), q, lw)
+            do dj = -(q - 1), q - 1
+                do mj = max(1, 1 - dj), min(q, q - dj)
+                    utab(n, mj, dj) = lw(mj)*lw(mj + dj)
+                end do
+            end do
+        end do
+        do node = 1, nnode
+            do n = 1, nb
+                lam(n, node) = 1
+                do k = 1, nb
+                    if (k == n) cycle
+                    lam(n, node) = lam(n, node)*(op%fz(node) - tc(k))/(tc(n) - tc(k))
+                end do
+            end do
+        end do
+        ! anchor rows a = j0 + oj (stencil rows a, ..., a + q - 1), the pair
+        ! rows z on the full turn, and d rotated into them
+        alo = 1 + minval(op%oj); ahi = np + maxval(op%oj)
+        zlo = alo; zhi = ahi + q - 1
+        shlo = minval(op%oi); shhi = maxval(op%oi) + q - 1
+        allocate (dx(1 - q:nt + q, 6, m, zlo - q + 1:zhi + q - 1))
+        do z = lbound(dx, 4), ubound(dx, 4)
+            zr = modulo(z - 1, np) + 1
+            p = modulo((z - zr)/np, op%nfp) + 1
+            do c = 1, m
+                do i = 1 - q, nt + q
+                    l = modulo(i - 1, nt) + 1 + (zr - 1)*nt
+                    dx(i, 1:3, c, z) = matmul(rot(:, :, p), d(1:3, l, c))
+                    dx(i, 4:6, c, z) = matmul(rot(:, :, p), d(4:6, l, c))
+                end do
+            end do
+        end do
+        ! a chunk of pair rows at a time, its anchors in a ring of nw rows; in
+        ! mode 2 the rows of a chunk fold to distinct rows of period 0
+        chunk = max_threads()
+        if (mode == 2) chunk = min(chunk, np)
+        nw = chunk + q
+        allocate (gb(nt, dilo:q - 1, nb, ncomp, 0:nw - 1))
+        !$omp parallel default(shared) private(fx, g, h, zc, dz, mloc, z1, z2, a2, &
+        !$omp adone, a, z)
+        allocate (fx(1 - shhi:nt - shlo, ncomp, 16), g(nt, dilo:q - 1, 16))
+        allocate (h(nt, dilo:q - 1, -(q - 1):q - 1, ncomp))
+        allocate (zc(nt, 6, m), dz(nt, 6, m), mloc(m, m))
+        mloc = 0
+        z1 = zlo; adone = alo - 1
+        do while (z1 <= zhi)
+            z2 = min(z1 + chunk - 1, zhi)
+            a2 = min(z2, ahi)
+            !$omp do schedule(dynamic, 1)
+            do a = adone + 1, a2
+                call pair_anchor(op, a, left, right, which, mode, lam, shhi, fx, g, &
+                                 gb(:, :, :, :, modulo(a, nw)))
+            end do
+            !$omp end do
+            adone = max(adone, a2)
+            !$omp do schedule(dynamic, 1)
+            do z = z1, z2
+                call pair_row(op, z, mode, alo, ahi, nw, utab, gb, dx, h, zc, dz, &
+                              mloc, sdiag, out)
+            end do
+            !$omp end do
+            z1 = z2 + 1
+        end do
+        if (mode == 1) then
+            !$omp critical
+            mh = mh + mloc
+            !$omp end critical
+        end if
+        !$omp end parallel
+    end subroutine
+
+    subroutine pair_anchor(op, a, left, right, which, mode, lam, shhi, fx, g, gslot)
+        ! Pair sums of anchor row a: for every node with a target row j0 = a - oj,
+        ! the leaf terms F of the targets of that row (fx), their theta pass
+        ! g(s, di) = sum_mi wi(mi) wi(mi + di) F(s - oi - mi + 1), and the zeta
+        ! projection gslot(:, di, n, :) += lam(n, node) g(:, di, :). Nodes go in
+        ! blocks of size(fx, 3), one component at a time, so that its part of
+        ! gslot stays in cache.
+        type(toroidal_nystrom_t), intent(in) :: op
+        integer, intent(in) :: a, which, mode, shhi
+        real(dp), intent(in) :: left(:), right(:), lam(:, :)
+        real(dp), intent(inout) :: fx(1 - shhi:, :, :), g(:, :, :)
+        real(dp), intent(out) :: gslot(:, :, :, :)
+        real(dp) :: lt(size(fx, 3), size(lam, 1))
+        real(dp) :: x0(3), gs(6), gd(6), hs(21), hd(21), c, vs, u
+        integer :: nt, np, q, node, j0, i0, k0, mi, mj, l, di, dilo, sh, comp, ncomp, i
+        integer :: ndi, nbk, nv, b0, kk, nk
+        integer, allocatable :: wt(:), wz(:), valid(:)
+        nt = op%nt; np = op%np; q = op%q
+        ncomp = size(gslot, 4); ndi = size(gslot, 2); dilo = q - ndi
+        nbk = size(fx, 3)
+        call wrap_tables(op, wt, wz)
+        gslot = 0
+        valid = pack([(node, node=1, size(op%wpol))], &
+            a - op%oj >= 1 .and. a - op%oj <= np)
+        nv = size(valid)
+        do b0 = 1, nv, nbk
+            do kk = 1, min(nbk, nv - b0 + 1)
+                node = valid(b0 + kk - 1)
+                j0 = a - op%oj(node)
+                do i0 = 1, nt
+                    k0 = i0 + (j0 - 1)*nt
+                    x0 = op%xf(:, i0, j0)
+                    if (mode == 1) then
+                        call layer_hessian(x0 - op%pgeo(1:3, node, k0), &
+                                           op%pgeo(4:6, node, k0), gs, gd, hs, hd)
+                        vs = 0
+                        do mj = 1, q
+                            l = mod(wz(j0 + op%oj(node) + mj - 2) - 1, np)*nt
+                            do mi = 1, q
+                                vs = vs + op%wi(mi, node)*op%wj(mj, node)* &
+                                     right(l + wt(i0 + op%oi(node) + mi - 2))
+                            end do
+                        end do
+                        c = left(k0)*op%wpol(node)*vs
+                        if (which == 1) then
+                            fx(i0, :, kk) = c*psgn(1:ncomp)*hs(1:ncomp)
+                        else
+                            fx(i0, :, kk) = c*psgn(1:ncomp)*hd(1:ncomp)
+                        end if
+                    else
+                        call layer_gradient(x0 - op%pgeo(1:3, node, k0), &
+                                            op%pgeo(4:6, node, k0), gs, gd)
+                        c = left(k0)*op%wpol(node)
+                        if (which == 2) gs = gd
+                        fx(i0, 1:3, kk) = -c*gs(1:3); fx(i0, 4:6, kk) = c*gs(4:6)
+                    end if
+                end do
+                do i = lbound(fx, 1), ubound(fx, 1)
+                    if (i >= 1 .and. i <= nt) cycle
+                    fx(i, :, kk) = fx(modulo(i - 1, nt) + 1, :, kk)
+                end do
+            end do
+            nk = min(nbk, nv - b0 + 1)
+            do kk = 1, nk
+                lt(kk, :) = lam(:, valid(b0 + kk - 1))
+            end do
+            do comp = 1, ncomp
+                do kk = 1, nk
+                    node = valid(b0 + kk - 1)
+                    g(:, :, kk) = 0
+                    do di = dilo, q - 1
+                        do mi = max(1, 1 - di), min(q, q - di)
+                            u = op%wi(mi, node)*op%wi(mi + di, node)
+                            sh = op%oi(node) + mi - 1
+                            g(:, di - dilo + 1, kk) = g(:, di - dilo + 1, kk) + &
+                                                      u*fx(1 - sh:nt - sh, comp, kk)
+                        end do
+                    end do
+                end do
+                ! gslot(:, :, n, comp) += sum over the block of g lam(n, node)
+                call dgemm('N', 'N', nt*ndi, size(lam, 1), nk, 1.0_dp, g, nt*ndi, &
+                           lt, nbk, 1.0_dp, gslot(:, :, :, comp), nt*ndi)
+            end do
+        end do
+    end subroutine
+
+    subroutine pair_row(op, z, mode, alo, ahi, nw, utab, gb, dx, h, zc, dz, mloc, &
+                        sdiag, out)
+        ! Pair blocks of row z: h(:, di, dj, comp) = sum over the stencil rows mj
+        ! and points n of utab(n, mj, dj) gb(anchor z - mj + 1), then applied to
+        ! the rotated displacements dx (see polar_pairs).
+        type(toroidal_nystrom_t), intent(in) :: op
+        integer, intent(in) :: z, mode, alo, ahi, nw
+        real(dp), intent(in) :: utab(:, :, -(op%q - 1):), gb(:, :, :, :, 0:)
+        real(dp), intent(in) :: dx(1 - op%q:, :, :, :)
+        real(dp), intent(inout) :: h(:, :, -(op%q - 1):, :), zc(:, :, :), dz(:, :, :)
+        real(dp), intent(inout) :: mloc(:, :)
+        real(dp), intent(in), optional :: sdiag(:, :)
+        real(dp), intent(inout), optional :: out(:, :)
+        real(dp) :: hv(op%nt), ut(size(utab, 1), 2*op%q - 1)
+        integer :: nt, q, ncomp, ndi, dilo, comp, dj, mj, an, s, di, e, f, c, zr, base
+        integer :: m, zlo
+        nt = op%nt; q = op%q; m = size(dx, 3)
+        ncomp = size(gb, 4); ndi = size(gb, 2); dilo = q - ndi
+        ! dx rows start q - 1 below the lowest pair row alo
+        zlo = alo - (q - 1)
+        ! h(:, :, dj, comp) = sum over the stencil rows mj of gb(anchor z - mj + 1)
+        ! times utab(:, mj, dj), which vanishes where mj + dj leaves the stencil
+        h = 0
+        do mj = 1, q
+            an = z - mj + 1
+            if (an < alo .or. an > ahi) cycle
+            s = modulo(an, nw)
+            ut = utab(:, mj, :)
+            do comp = 1, ncomp
+                call dgemm('N', 'N', nt*ndi, 2*q - 1, size(utab, 1), 1.0_dp, &
+                           gb(:, :, :, comp, s), nt*ndi, ut, size(utab, 1), 1.0_dp, &
+                           h(:, :, :, comp), nt*ndi)
+            end do
+        end do
+        if (mode == 1) then
+            if (z >= 1 .and. z <= op%np) then
+                do comp = 1, ncomp
+                    h(:, 1, 0, comp) = h(:, 1, 0, comp) + &
+                                       psgn(comp)*sdiag(comp, (z - 1)*nt + 1:z*nt)
+                end do
+            end if
+            zc = 0
+            do comp = 1, ncomp
+                e = pe(comp); f = pf(comp)
+                do dj = -(q - 1), q - 1
+                    do di = 0, q - 1
+                        if (di == 0 .and. dj < 0) cycle
+                        hv = h(:, di + 1, dj, comp)
+                        if (di == 0 .and. dj == 0) hv = 0.5_dp*hv
+                        do c = 1, m
+                            zc(:, e, c) = zc(:, e, c) + &
+                                          hv*dx(1 + di:nt + di, f, c, z + dj - zlo + 1)
+                            if (e /= f) zc(:, f, c) = zc(:, f, c) + &
+                                          hv*dx(1 + di:nt + di, e, c, z + dj - zlo + 1)
+                        end do
+                    end do
+                end do
+            end do
+            dz = dx(1:nt, :, :, z - zlo + 1)
+            call dgemm('T', 'N', m, m, 6*nt, 1.0_dp, dz, 6*nt, zc, 6*nt, 1.0_dp, &
+                mloc, m)
+        else
+            zr = modulo(z - 1, op%np) + 1
+            base = (zr - 1)*nt
+            do comp = 1, ncomp
+                do dj = -(q - 1), q - 1
+                    do di = dilo, q - 1
+                        hv = h(:, di - dilo + 1, dj, comp)
+                        do c = 1, m
+                            out(base + 1:base + nt, c) = out(base + 1:base + nt, c) + &
+                                hv*dx(1 + di:nt + di, comp, c, z + dj - zlo + 1)
+                        end do
+                    end do
+                end do
+            end do
+        end if
+    end subroutine
+
+    subroutine column_tangents(op, xdot, d, td, zd)
+        ! d(1:3, :, c) = xdot(:, :, c) and d(4:6, :, c) the tangent of the area
+        ! normal of period 0; td, zd the tangents of X_theta and X_zeta.
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: xdot(:, :, :)
+        real(dp), allocatable, intent(out) :: d(:, :, :)
+        real(dp), allocatable, intent(out), optional :: td(:, :, :), zd(:, :, :)
+        real(dp), allocatable :: df(:, :, :), adot(:, :, :), tfd(:, :, :), zfd(:, :, :)
+        integer :: k, m
+        m = size(xdot, 3)
+        allocate (d(6, op%n1, m))
+        if (present(td)) allocate (td(3, op%n1, m))
+        if (present(zd)) allocate (zd(3, op%n1, m))
+        !$omp parallel do default(shared) private(k, df, adot, tfd, zfd) &
+        !$omp schedule(dynamic, 1)
+        do k = 1, m
+            call full_turn_shape(op, xdot(:, :, k), df, adot, tfd, zfd)
+            d(1:3, :, k) = xdot(:, :, k)
+            d(4:6, :, k) = reshape(adot(:, :, 1:op%np), [3, op%n1])
+            if (present(td)) td(:, :, k) = reshape(tfd, [3, op%n1])
+            if (present(zd)) zd(:, :, k) = reshape(zfd, [3, op%n1])
+        end do
+        !$omp end parallel do
+    end subroutine
+
+    pure function period_rotations(nfp) result(rot)
+        ! rot(:, :, p): rotation about z by 2 pi (p - 1)/nfp
+        integer, intent(in) :: nfp
+        real(dp) :: rot(3, 3, nfp), c, s
+        integer :: p
+        do p = 1, nfp
+            c = cos(2*pi*(p - 1)/nfp); s = sin(2*pi*(p - 1)/nfp)
+            rot(:, :, p) = reshape([c, s, 0.0_dp, -s, c, 0.0_dp, 0.0_dp, 0.0_dp, &
+                                    1.0_dp], [3, 3])
+        end do
+    end function
+
+    pure subroutine wrap_tables(op, wt, wz)
+        ! wrapped theta and full-turn zeta indices of the polar stencils
+        type(toroidal_nystrom_t), intent(in) :: op
+        integer, allocatable, intent(out) :: wt(:), wz(:)
+        integer :: lo, i
+        lo = -(2*op%q + ceiling(op%r0) + 2)
+        allocate (wt(lo:op%nt + 2*op%q + ceiling(op%r0) + 2))
+        allocate (wz(lo:op%nz + 2*op%q + ceiling(op%r0) + 2))
+        do i = lbound(wt, 1), ubound(wt, 1)
+            wt(i) = modulo(i, op%nt) + 1
+        end do
+        do i = lbound(wz, 1), ubound(wz, 1)
+            wz(i) = modulo(i, op%nz) + 1
+        end do
+    end subroutine
+
+    integer function max_threads()
+        !$ use omp_lib, only: omp_get_max_threads
+        max_threads = 1
+        !$ max_threads = omp_get_max_threads()
+    end function
+
+    pure subroutine layer_hessian(r, av, gs, gd, hs, hd)
+        ! gradients and Hessians (packed, hp) of the single- and double-layer
+        ! entries in (r, A); the A-A block of the double layer vanishes
+        real(dp), intent(in) :: r(3), av(3)
+        real(dp), intent(out) :: gs(6), gd(6), hs(21), hd(21)
+        call nystrom_layer_entries_hessian(r(1), r(2), r(3), av(1), av(2), av(3), &
+            gs(1), gs(2), gs(3), gs(4), gs(5), gs(6), hs(1), hs(2), hs(3), hs(4), &
+            hs(5), hs(6), hs(7), hs(8), hs(9), hs(10), hs(11), hs(12), hs(13), hs(14), &
+            hs(15), hs(16), hs(17), hs(18), hs(19), hs(20), hs(21), gd(1), gd(2), &
+            gd(3), gd(4), gd(5), gd(6), hd(1), hd(2), hd(3), hd(4), hd(5), hd(6), &
+            hd(7), hd(8), hd(9), hd(10), hd(11), hd(12), hd(13), hd(14), hd(15))
+        hd(16:21) = 0
+    end subroutine
+
     pure subroutine layer_gradient(r, av, gs, gd)
         ! gradients of the single- and double-layer entries in (r, A)
         real(dp), intent(in) :: r(3), av(3)
@@ -756,47 +1513,21 @@ contains
 
     subroutine full_turn_shape(op, xdot, df, adot, tfd, zfd)
         ! The displacement of one period rotated into all periods, and the
-        ! tangents of the area normal and of the parameter tangents. With
-        ! v_c = R(-zeta) v periodic over one period, d/dzeta v = R(zeta)
-        ! (v_c' + J v_c), J the generator of rotations about z: the period
-        ! derivative replaces the full-turn one (nfp^2 fewer operations).
+        ! tangents of the area normal and of the parameter tangents. The zeta
+        ! tangent is the full-turn spectral derivative of the rotated
+        ! displacement, as the build differentiates the surface: the period
+        ! derivative of the co-rotating field differs from it where the
+        ! rotation shifts a mode onto or past the full-turn Nyquist mode.
         type(toroidal_nystrom_t), intent(in) :: op
         real(dp), intent(in) :: xdot(:, :)
         real(dp), allocatable, intent(out) :: df(:, :, :), adot(:, :, :)
         real(dp), allocatable, intent(out), optional :: tfd(:, :, :), zfd(:, :, :)
-        real(dp), allocatable :: v(:, :, :), vc(:, :, :), td(:, :, :), zd(:, :, :), w(:, :)
-        real(dp) :: c, s, ze, rot(3, 3)
+        real(dp), allocatable :: v(:, :, :), td(:, :, :), zd(:, :, :)
+        real(dp) :: c, s, rot(3, 3)
         integer :: p, i, j, k
-        allocate (v(3, op%nt, op%np), vc(3, op%nt, op%np), td(3, op%nt, op%np), &
-                  zd(3, op%nt, op%np))
+        allocate (v(3, op%nt, op%np), td(3, op%nt, op%np), zd(3, op%nt, op%np))
         v = reshape(xdot, [3, op%nt, op%np])
-        do j = 1, op%np
-            ze = (j - 1)*op%hz; c = cos(ze); s = sin(ze)
-            vc(1, :, j) = c*v(1, :, j) + s*v(2, :, j)
-            vc(2, :, j) = -s*v(1, :, j) + c*v(2, :, j)
-            vc(3, :, j) = v(3, :, j)
-        end do
-        do k = 1, 3
-            td(k, :, :) = matmul(op%dt, v(k, :, :))
-            w = op%nfp*transpose(matmul(op%dzp, transpose(vc(k, :, :))))
-            zd(k, :, :) = w
-        end do
-        ! zd holds v_c'; add J v_c and rotate back by zeta
-        do j = 1, op%np
-            ze = (j - 1)*op%hz; c = cos(ze); s = sin(ze)
-            do i = 1, op%nt
-                associate (a1 => zd(1, i, j) - vc(2, i, j), a2 => zd(2, i, j) + vc(1, i, j))
-                    zd(1:2, i, j) = [c*a1 - s*a2, s*a1 + c*a2]
-                end associate
-            end do
-        end do
         allocate (df(3, op%nt, op%nz), adot(3, op%nt, op%nz))
-        do j = 1, op%np
-            do i = 1, op%nt
-                adot(:, i, j) = op%orientation*(cross(td(:, i, j), op%zf(:, i, j)) + &
-                                                cross(op%tf(:, i, j), zd(:, i, j)))
-            end do
-        end do
         df(:, :, 1:op%np) = v
         do p = 1, op%nfp - 1
             c = cos(2*pi*p/op%nfp); s = sin(2*pi*p/op%nfp)
@@ -804,6 +1535,24 @@ contains
             do j = 1, op%np
                 do i = 1, op%nt
                     df(:, i, p*op%np + j) = matmul(rot, v(:, i, j))
+                end do
+            end do
+        end do
+        do k = 1, 3
+            td(k, :, :) = matmul(op%dt, v(k, :, :))
+            zd(k, :, :) = transpose(matmul(op%dzf(1:op%np, :), transpose(df(k, :, :))))
+        end do
+        do j = 1, op%np
+            do i = 1, op%nt
+                adot(:, i, j) = op%orientation*(cross(td(:, i, j), op%zf(:, i, j)) + &
+                                                cross(op%tf(:, i, j), zd(:, i, j)))
+            end do
+        end do
+        do p = 1, op%nfp - 1
+            c = cos(2*pi*p/op%nfp); s = sin(2*pi*p/op%nfp)
+            rot = reshape([c, s, 0.0_dp, -s, c, 0.0_dp, 0.0_dp, 0.0_dp, 1.0_dp], [3, 3])
+            do j = 1, op%np
+                do i = 1, op%nt
                     adot(:, i, p*op%np + j) = matmul(rot, adot(:, i, j))
                 end do
             end do
