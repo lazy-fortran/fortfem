@@ -26,6 +26,7 @@ module fortfem_toroidal_nystrom
     ! period symmetry of the surface.
     use fortfem_kinds, only: dp
     use fortnum_quadrature, only: gauss_legendre
+    use fortnum_krylov, only: real_linear_operator_t, real_gmres, KRYLOV_OK
     use fortfem_generated_nystrom_laplace_kernels, only: nystrom_laplace_kernels
     use fortfem_generated_nystrom_partition_of_unity, only: &
         nystrom_partition_of_unity
@@ -119,25 +120,45 @@ module fortfem_toroidal_nystrom
         ! position and area normal at the polar nodes of each target (6,
         ! node, target), interpolated once in assemble for the tangents
         real(dp), allocatable :: pgeo(:, :, :)
+        ! matrix-free form: the full torus as sources, src(nt nz, 6) the
+        ! position and the area normal times ht hz/(4 pi), srca its length;
+        ! cs, cd (pw^2, n1) the patch corrections of S and K on the grid
+        ! offsets plo, ..., plo + pw - 1 about each target
+        logical :: matrix_free = .false.
+        real(dp), allocatable :: src(:, :), srca(:), cs(:, :), cd(:, :)
+        integer :: plo = 0, pw = 0
+    end type
+
+    type, extends(real_linear_operator_t) :: second_kind_t
+        ! 1/2 - K of a matrix-free operator, for GMRES
+        type(toroidal_nystrom_t), pointer :: op => null()
+    contains
+        procedure :: apply => second_kind_apply
     end type
 
 contains
 
     subroutine toroidal_nystrom_build(op, x, nt, np, nfp, status, r0, nradial, &
-                                      nangle, order)
+                                      nangle, order, matrix_free)
         ! x(3, nt*np): the surface on the grid of one period (m). r0 the patch
-        ! radius in grid units (default min(10, (min(nt, nz) - order)/2)),
+        ! radius in grid units, at most min(nt, nz)/2 (default min(10,
+        ! (min(nt, nz) - order)/2)),
         ! nradial, nangle the polar rule (default 16, 40) and order the
         ! Lagrange stencil (default 10). The trapezoidal error of the smooth
         ! part falls with r0, the polar and interpolation errors with the
         ! rule and the order; the cost of the polar part grows like
-        ! nradial nangle order^2.
+        ! nradial nangle order^2. With matrix_free the dense operators are
+        ! not formed: the build keeps the patch corrections (O(n1 r0^2)
+        ! memory) and toroidal_nystrom_exterior_neumann and
+        ! toroidal_nystrom_solve iterate with GMRES, each step one sweep over
+        ! all source-target pairs.
         type(toroidal_nystrom_t), intent(out) :: op
         real(dp), intent(in) :: x(:, :)
         integer, intent(in) :: nt, np, nfp
         integer, intent(out) :: status
         real(dp), intent(in), optional :: r0
         integer, intent(in), optional :: nradial, nangle, order
+        logical, intent(in), optional :: matrix_free
         real(dp), allocatable :: xf(:, :, :), tf(:, :, :), zf(:, :, :), nf(:, :, :)
         real(dp), allocatable :: jf(:, :), dt(:, :), dz(:, :), gx(:), gw(:)
         real(dp) :: radius, volume, c, s, rot(3, 3)
@@ -151,7 +172,9 @@ contains
         if (present(r0)) radius = r0
         if (nt < 2*q .or. np < 1 .or. nfp < 1) return
         if (np*nfp < 2*q .or. size(x, 1) /= 3 .or. size(x, 2) /= nt*np) return
-        if (radius < 1 .or. 2*radius + q > min(nt, np*nfp)) return
+        ! the disc of radius r0 must not reach its periodic image; the
+        ! stencils wrap
+        if (radius < 1 .or. 2*radius > min(nt, np*nfp)) return
         op%nt = nt; op%np = np; op%nfp = nfp; op%nz = np*nfp; op%n1 = nt*np
         op%ht = 2*pi/nt; op%hz = 2*pi/op%nz
         ! the full torus by rotation, xf(3, nt, nz)
@@ -204,6 +227,12 @@ contains
         allocate (gx(nr), gw(nr))
         call gauss_legendre(nr, gx, gw)
         gx = (gx + 1)/2; gw = gw/2
+        if (present(matrix_free)) op%matrix_free = matrix_free
+        if (op%matrix_free) then
+            call setup_matrix_free(op, xf, nf, jf, radius, gx, gw, na, q)
+            status = TNYS_OK
+            return
+        end if
         allocate (op%single(op%n1, op%n1), op%double(op%n1, op%n1))
         call assemble(op, xf, tf, zf, nf, jf, radius, gx, gw, na, q)
         allocate (op%factors(op%n1, op%n1), op%pivots(op%n1))
@@ -343,18 +372,257 @@ contains
         op%double = transpose(dtr)
     end subroutine
 
-    subroutine toroidal_nystrom_exterior_neumann(op, g, u, status)
-        ! u on the grid of one period from the Neumann data g = du/dn there,
-        ! both with the period symmetry of the surface.
+    subroutine setup_matrix_free(op, xf, nf, jf, r0, gx, gw, na, q)
+        ! Matrix-free form. The trapezoidal rule with weight 1 at every grid
+        ! point but the target takes the sweep of apply_layer; the patch
+        ! correction of each target adds the polar rule of eta K and removes
+        ! eta K from the trapezoidal sum, on the grid offsets within the
+        ! polar stencils. Equal to the rows of assemble up to rounding.
+        type(toroidal_nystrom_t), intent(inout) :: op
+        real(dp), intent(in) :: xf(:, :, :), nf(:, :, :), jf(:, :), r0, gx(:), gw(:)
+        integer, intent(in) :: na, q
+        real(dp), allocatable :: wi(:, :), wj(:, :), wpol(:), geo(:, :, :)
+        real(dp), allocatable :: ps(:, :), pd(:, :)
+        integer, allocatable :: oi(:), oj(:), wt(:), wz(:)
+        real(dp) :: x0(3), y(3), ay(3), r(3), g, dg, eta, rho, w, pi_, pj, alpha, ja
+        real(dp) :: wij, row(6, q), c4
+        integer :: k0, i0, j0, a, b, mi, mj, ii, jj, node, nnode, nt, nz, plo, phi
+        nt = op%nt; nz = op%nz
+        nnode = na*size(gx)
+        allocate (wi(q, nnode), wj(q, nnode), wpol(nnode), oi(nnode), oj(nnode))
+        node = 0
+        do a = 1, na
+            alpha = 2*pi*(a - 1)/na
+            do b = 1, size(gx)
+                node = node + 1
+                call nystrom_partition_of_unity(gx(b), eta)
+                pi_ = r0*gx(b)*cos(alpha); pj = r0*gx(b)*sin(alpha)
+                oi(node) = floor(pi_) - q/2 + 1; oj(node) = floor(pj) - q/2 + 1
+                call lagrange_weights(pi_ - oi(node), q, wi(:, node))
+                call lagrange_weights(pj - oj(node), q, wj(:, node))
+                wpol(node) = op%ht*op%hz*r0*r0*gx(b)*gw(b)*(2*pi/na)*eta
+            end do
+        end do
+        op%r0 = r0; op%q = q
+        ! the grid offsets of the patch: the polar stencils and the disc
+        plo = min(minval(oi), minval(oj), -ceiling(r0))
+        phi = max(maxval(oi), maxval(oj)) + q - 1
+        phi = max(phi, ceiling(r0))
+        op%plo = plo; op%pw = phi - plo + 1
+        allocate (geo(6, nt, nz))
+        geo(1:3, :, :) = xf
+        do b = 1, nz
+            do a = 1, nt
+                geo(4:6, a, b) = nf(:, a, b)*jf(a, b)
+            end do
+        end do
+        call wrap_tables(op, wt, wz)
+        ! sources of the full torus, point i + (j - 1) nt
+        c4 = op%ht*op%hz/(4*pi)
+        allocate (op%src(nt*nz, 6), op%srca(nt*nz))
+        do b = 1, nz
+            do a = 1, nt
+                op%src(a + (b - 1)*nt, 1:3) = xf(:, a, b)
+                op%src(a + (b - 1)*nt, 4:6) = geo(4:6, a, b)*c4
+                op%srca(a + (b - 1)*nt) = jf(a, b)*c4
+            end do
+        end do
+        allocate (op%cs(op%pw**2, op%n1), op%cd(op%pw**2, op%n1))
+        !$omp parallel default(shared) private(k0, i0, j0, a, b, node, mi, mj, &
+        !$omp ii, jj, x0, y, ay, r, g, dg, eta, rho, w, ja, wij, row, ps, pd)
+        allocate (ps(plo:phi, plo:phi), pd(plo:phi, plo:phi))
+        !$omp do schedule(dynamic, 16)
+        do k0 = 1, op%n1
+            ps = 0; pd = 0
+            i0 = mod(k0 - 1, nt) + 1; j0 = (k0 - 1)/nt + 1
+            x0 = xf(:, i0, j0)
+            ! polar rule of eta K
+            do node = 1, nnode
+                do mj = 1, q
+                    jj = wz(j0 + oj(node) + mj - 2)
+                    row(:, mj) = 0
+                    do mi = 1, q
+                        ii = wt(i0 + oi(node) + mi - 2)
+                        row(:, mj) = row(:, mj) + wi(mi, node)*geo(:, ii, jj)
+                    end do
+                end do
+                y = matmul(row(1:3, :), wj(:, node))
+                ay = matmul(row(4:6, :), wj(:, node))
+                ja = norm2(ay)
+                r = x0 - y
+                call nystrom_laplace_kernels(r(1), r(2), r(3), ay(1)/ja, ay(2)/ja, &
+                                             ay(3)/ja, g, dg)
+                w = wpol(node)*ja
+                do mj = 1, q
+                    b = oj(node) + mj - 1
+                    do mi = 1, q
+                        a = oi(node) + mi - 1
+                        wij = w*wi(mi, node)*wj(mj, node)
+                        ps(a, b) = ps(a, b) + wij*g
+                        pd(a, b) = pd(a, b) + wij*dg
+                    end do
+                end do
+            end do
+            ! minus eta K by the trapezoidal rule, each grid point once (its
+            ! nearest image), the target left out as in the sweep
+            do b = plo, phi
+                if (wrap(b, nz) /= b) cycle
+                jj = wz(j0 + b - 1)
+                do a = plo, phi
+                    if (wrap(a, nt) /= a .or. (a == 0 .and. b == 0)) cycle
+                    rho = sqrt(real(a*a + b*b, dp))/r0
+                    if (rho >= 1) cycle
+                    call nystrom_partition_of_unity(rho, eta)
+                    ii = wt(i0 + a - 1)
+                    r = x0 - xf(:, ii, jj)
+                    call nystrom_laplace_kernels(r(1), r(2), r(3), nf(1, ii, jj), &
+                                                 nf(2, ii, jj), nf(3, ii, jj), g, dg)
+                    w = eta*op%ht*op%hz*jf(ii, jj)
+                    ps(a, b) = ps(a, b) - w*g
+                    pd(a, b) = pd(a, b) - w*dg
+                end do
+            end do
+            op%cs(:, k0) = reshape(ps, [op%pw**2])
+            op%cd(:, k0) = reshape(pd, [op%pw**2])
+        end do
+        !$omp end do
+        !$omp end parallel
+    end subroutine
+
+    subroutine apply_layer(op, double, v, out)
+        ! out = S v (double false) or K v (double true) of the matrix-free
+        ! form, v and out on the grid of one period with the period symmetry.
         type(toroidal_nystrom_t), intent(in) :: op
+        logical, intent(in) :: double
+        real(dp), intent(in) :: v(:)
+        real(dp), intent(out) :: out(:)
+        real(dp), allocatable :: vf(:)
+        integer, allocatable :: wt(:), wz(:)
+        real(dp) :: x0(3), acc
+        integer :: k0, i0, j0, ks, a, b, p, nf, nt, plo, pw, col, c
+        nt = op%nt; nf = nt*op%nz; plo = op%plo; pw = op%pw
+        allocate (vf(nf))
+        do p = 0, op%nfp - 1
+            vf(p*op%n1 + 1:(p + 1)*op%n1) = v
+        end do
+        call wrap_tables(op, wt, wz)
+        !$omp parallel do default(shared) schedule(static) private(k0, i0, j0, ks, &
+        !$omp a, b, x0, acc, col, c)
+        do k0 = 1, op%n1
+            i0 = mod(k0 - 1, nt) + 1; j0 = (k0 - 1)/nt + 1
+            ks = i0 + (j0 - 1)*nt
+            x0 = op%src(ks, 1:3)
+            ! every source but the target itself
+            if (double) then
+                acc = double_sum(x0, op%src, vf, 1, ks - 1) &
+                    + double_sum(x0, op%src, vf, ks + 1, nf)
+            else
+                acc = single_sum(x0, op%src, op%srca, vf, 1, ks - 1) &
+                    + single_sum(x0, op%src, op%srca, vf, ks + 1, nf)
+            end if
+            ! patch correction, columns folded into period 0
+            c = 0
+            do b = plo, plo + pw - 1
+                col = mod(wz(j0 + b - 1) - 1, op%np)*nt
+                if (double) then
+                    do a = plo, plo + pw - 1
+                        c = c + 1
+                        acc = acc + op%cd(c, k0)*v(col + wt(i0 + a - 1))
+                    end do
+                else
+                    do a = plo, plo + pw - 1
+                        c = c + 1
+                        acc = acc + op%cs(c, k0)*v(col + wt(i0 + a - 1))
+                    end do
+                end if
+            end do
+            out(k0) = acc
+        end do
+        !$omp end parallel do
+    end subroutine
+
+    pure real(dp) function double_sum(x0, src, v, j1, j2) result(acc)
+        ! sum over the sources j1..j2 of (x0 - y).A v/|x0 - y|^3
+        real(dp), intent(in) :: x0(3), src(:, :), v(:)
+        integer, intent(in) :: j1, j2
+        real(dp) :: dx, dy, dz, ri
+        integer :: j
+        acc = 0
+        !$omp simd reduction(+:acc) private(dx, dy, dz, ri)
+        do j = j1, j2
+            dx = x0(1) - src(j, 1); dy = x0(2) - src(j, 2); dz = x0(3) - src(j, 3)
+            ri = 1/sqrt(dx*dx + dy*dy + dz*dz)
+            acc = acc + ri*ri*ri*(dx*src(j, 4) + dy*src(j, 5) + dz*src(j, 6))*v(j)
+        end do
+    end function
+
+    pure real(dp) function single_sum(x0, src, area, v, j1, j2) result(acc)
+        ! sum over the sources j1..j2 of |A| v/|x0 - y|
+        real(dp), intent(in) :: x0(3), src(:, :), area(:), v(:)
+        integer, intent(in) :: j1, j2
+        real(dp) :: dx, dy, dz
+        integer :: j
+        acc = 0
+        !$omp simd reduction(+:acc) private(dx, dy, dz)
+        do j = j1, j2
+            dx = x0(1) - src(j, 1); dy = x0(2) - src(j, 2); dz = x0(3) - src(j, 3)
+            acc = acc + area(j)*v(j)/sqrt(dx*dx + dy*dy + dz*dz)
+        end do
+    end function
+
+    subroutine second_kind_apply(self, input, output)
+        class(second_kind_t), intent(inout) :: self
+        real(dp), intent(in) :: input(:)
+        real(dp), intent(out) :: output(:)
+        ! the GMRES start x = 0 costs no sweep
+        if (all(input == 0)) then
+            output = 0
+            return
+        end if
+        call apply_layer(self%op, .true., input, output)
+        output = 0.5_dp*input - output
+    end subroutine
+
+    subroutine second_kind_solve(op, rhs, x, tol, status)
+        ! x = (1/2 - K)^-1 rhs by restarted GMRES to the relative residual tol
+        type(toroidal_nystrom_t), intent(in), target :: op
+        real(dp), intent(in) :: rhs(:), tol
+        real(dp), intent(out) :: x(:)
+        integer, intent(out) :: status
+        type(second_kind_t) :: a
+        real(dp) :: scale, res
+        integer :: info, iters
+        a%op => op
+        status = TNYS_OK
+        scale = norm2(rhs)
+        x = 0
+        if (scale == 0) return
+        ! unit right-hand side: real_gmres stops at tol max(|rhs|, 1)
+        call real_gmres(a, rhs/scale, x, tol, 500, min(op%n1, 100), info, iters, res)
+        x = x*scale
+        if (info /= KRYLOV_OK) status = TNYS_SINGULAR
+    end subroutine
+
+    subroutine toroidal_nystrom_exterior_neumann(op, g, u, status, tol)
+        ! u on the grid of one period from the Neumann data g = du/dn there,
+        ! both with the period symmetry of the surface. tol: relative GMRES
+        ! residual of the matrix-free form (default 1e-12).
+        type(toroidal_nystrom_t), intent(in), target :: op
         real(dp), intent(in) :: g(:)
         real(dp), intent(out) :: u(:)
         integer, intent(out) :: status
+        real(dp), intent(in), optional :: tol
         real(dp), allocatable :: rhs(:, :)
         integer :: info
         status = TNYS_BAD_INPUT
-        if (.not. allocated(op%factors)) return
         if (size(g) /= op%n1 .or. size(u) /= op%n1) return
+        if (op%matrix_free) then
+            allocate (rhs(op%n1, 1))
+            call apply_layer(op, .false., g, rhs(:, 1))
+            call second_kind_solve(op, -rhs(:, 1), u, gmres_tol(tol), status)
+            return
+        end if
+        if (.not. allocated(op%factors)) return
         allocate (rhs(op%n1, 1))
         rhs(:, 1) = -matmul(op%single, g)
         call dgetrs('N', op%n1, 1, op%factors, op%n1, op%pivots, rhs, op%n1, info)
@@ -436,17 +704,23 @@ contains
         real(dp) :: d(n, n)
         d = periodic_derivative(n)
     end function
-    subroutine toroidal_nystrom_solve(op, rhs, x, status)
-        ! x = (1/2 - K)^-1 rhs with the factors of the build.
-        type(toroidal_nystrom_t), intent(in) :: op
+    subroutine toroidal_nystrom_solve(op, rhs, x, status, tol)
+        ! x = (1/2 - K)^-1 rhs with the factors of the build, or by GMRES to
+        ! the relative residual tol (default 1e-12) in the matrix-free form.
+        type(toroidal_nystrom_t), intent(in), target :: op
         real(dp), intent(in) :: rhs(:)
         real(dp), intent(out) :: x(:)
         integer, intent(out) :: status
+        real(dp), intent(in), optional :: tol
         real(dp), allocatable :: b(:, :)
         integer :: info
         status = TNYS_BAD_INPUT
-        if (.not. allocated(op%factors)) return
         if (size(rhs) /= op%n1 .or. size(x) /= op%n1) return
+        if (op%matrix_free) then
+            call second_kind_solve(op, rhs, x, gmres_tol(tol), status)
+            return
+        end if
+        if (.not. allocated(op%factors)) return
         b = reshape(rhs, [op%n1, 1])
         call dgetrs('N', op%n1, 1, op%factors, op%n1, op%pivots, b, op%n1, info)
         status = TNYS_SINGULAR
@@ -1596,6 +1870,12 @@ contains
             end do
         end do
     end subroutine
+
+    pure real(dp) function gmres_tol(tol)
+        real(dp), intent(in), optional :: tol
+        gmres_tol = 1.0e-12_dp
+        if (present(tol)) gmres_tol = tol
+    end function
 
     pure integer function wrap(d, n)
         integer, intent(in) :: d, n
