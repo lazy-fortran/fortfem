@@ -144,7 +144,8 @@ contains
         ! radius in grid units, at most min(nt, nz)/2 (default
         ! max(10, 1.5 (nt nz)^(1/4)), at most (min(nt, nz) - order)/2),
         ! nradial, nangle the polar rule (default max(16, 2 r0), max(40, 4 r0))
-        ! and order the Lagrange stencil (default 12, 10 when min(nt, nz) < 24).
+        ! and order the Lagrange stencil (default 12, 10 when min(nt, nz) < 32, where
+        ! order 12 would cap r0 below 10).
         ! A rule fixed in grid units leaves an error floor that does not fall
         ! with the grid; r0 and the rule grow like (nt nz)^(1/4) as in
         ! Malhotra et al., J. Comput. Phys. 397 (2019) 108791, section 3.2.
@@ -168,7 +169,7 @@ contains
         real(dp) :: radius, volume, c, s, rot(3, 3)
         integer :: nr, na, q, i, j, p, jf0, info
         status = TNYS_BAD_INPUT
-        q = merge(12, 10, min(nt, np*nfp) >= 24)
+        q = merge(12, 10, min(nt, np*nfp) >= 32)
         if (present(order)) q = order
         radius = min(max(10.0_dp, 1.5_dp*(real(nt, dp)*np*nfp)**0.25_dp), &
                      0.5_dp*(min(nt, np*nfp) - q))
