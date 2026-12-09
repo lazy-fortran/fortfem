@@ -141,10 +141,14 @@ contains
     subroutine toroidal_nystrom_build(op, x, nt, np, nfp, status, r0, nradial, &
                                       nangle, order, matrix_free)
         ! x(3, nt*np): the surface on the grid of one period (m). r0 the patch
-        ! radius in grid units, at most min(nt, nz)/2 (default min(10,
-        ! (min(nt, nz) - order)/2)),
-        ! nradial, nangle the polar rule (default 16, 40) and order the
-        ! Lagrange stencil (default 10). The trapezoidal error of the smooth
+        ! radius in grid units, at most min(nt, nz)/2 (default
+        ! max(10, 1.5 (nt nz)^(1/4)), at most (min(nt, nz) - order)/2),
+        ! nradial, nangle the polar rule (default max(16, 2 r0), max(40, 4 r0))
+        ! and order the Lagrange stencil (default 12, 10 when min(nt, nz) < 24).
+        ! A rule fixed in grid units leaves an error floor that does not fall
+        ! with the grid; r0 and the rule grow like (nt nz)^(1/4) as in
+        ! Malhotra et al., J. Comput. Phys. 397 (2019) 108791, section 3.2.
+        ! The trapezoidal error of the smooth
         ! part falls with r0, the polar and interpolation errors with the
         ! rule and the order; the cost of the polar part grows like
         ! nradial nangle order^2. With matrix_free the dense operators are
@@ -164,12 +168,14 @@ contains
         real(dp) :: radius, volume, c, s, rot(3, 3)
         integer :: nr, na, q, i, j, p, jf0, info
         status = TNYS_BAD_INPUT
-        nr = 16; na = 40; q = 10
+        q = merge(12, 10, min(nt, np*nfp) >= 24)
+        if (present(order)) q = order
+        radius = min(max(10.0_dp, 1.5_dp*(real(nt, dp)*np*nfp)**0.25_dp), &
+                     0.5_dp*(min(nt, np*nfp) - q))
+        if (present(r0)) radius = r0
+        nr = max(16, 2*ceiling(radius)); na = max(40, 4*ceiling(radius))
         if (present(nradial)) nr = nradial
         if (present(nangle)) na = nangle
-        if (present(order)) q = order
-        radius = min(10.0_dp, 0.5_dp*(min(nt, np*nfp) - q))
-        if (present(r0)) radius = r0
         if (nt < 2*q .or. np < 1 .or. nfp < 1) return
         if (np*nfp < 2*q .or. size(x, 1) /= 3 .or. size(x, 2) /= nt*np) return
         ! the disc of radius r0 must not reach its periodic image; the
