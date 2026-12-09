@@ -10,7 +10,7 @@ program test_toroidal_nystrom_slow
         toroidal_nystrom_exterior_dirichlet, TNYS_OK
     implicit none
     real(dp), parameter :: pi = acos(-1.0_dp)
-    real(dp) :: e1, e2, g1, g2, d1, d2
+    real(dp) :: e1, e2, e3, g1, g2, g3, d1, d2, d3
     ! convergence in the grid: shaped torus with two monopoles off the axis
     call solve(1, 32, 64, 0, e1, g1, d1)
     call solve(1, 40, 96, 0, e2, g2, d2)
@@ -21,6 +21,12 @@ program test_toroidal_nystrom_slow
     if (e2 > 4.0e-5_dp .or. g2 > 8.0e-4_dp .or. e2 > e1/4) error stop 'torus'
     ! Dirichlet-to-Neumann: measured 9.9e-4, 2.0e-4 (first-kind single layer)
     if (d2 > 4.0e-4_dp .or. d2 > d1/3) error stop 'torus du/dn'
+    call solve(1, 80, 192, 0, e3, g3, d3)
+    write (*, '(a,es10.2,a,es10.2)') 'torus nfp 1, 80 x 192: u error ', e3, &
+        '  gradient error ', g3
+    ! measured 4.2e-8 and 9.5e-7; a patch fixed at 10 grid points left
+    ! 1.2e-6 and 4.4e-6, a floor that does not fall with the grid
+    if (e3 > 1.0e-7_dp .or. g3 > 2.0e-6_dp) error stop 'torus patch scaling'
     ! rotating ellipse of three periods, three rotated monopoles
     call solve(3, 48, 36, 1, e1, g1, d1)
     call solve(3, 64, 48, 1, e2, g2, d2)
