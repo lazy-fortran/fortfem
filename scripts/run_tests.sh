@@ -23,13 +23,19 @@ group=${1:-fast}
 cd "$(dirname "$0")/.."
 
 case $group in
-fast) filter=(! -name '*_slow.f90') ;;
-slow) filter=(-name '*_slow.f90') ;;
-all) filter=() ;;
+fast | slow | all) ;;
 *) echo "usage: $0 [fast|slow|all]" >&2; exit 2 ;;
 esac
-mapfile -t names < <(find test -mindepth 1 -maxdepth 1 -type f -name 'test_*.f90' \
-    "${filter[@]}" -printf '%f\n' | sed 's/\.f90$//' | sort)
+# a glob instead of GNU find -printf and mapfile, so that BSD find and the
+# bash 3.2 of macOS work too; the glob is sorted
+names=()
+for f in test/test_*.f90; do
+    [[ -f $f ]] || continue
+    n=${f##*/}; n=${n%.f90}
+    [[ $group == fast && $n == *_slow ]] && continue
+    [[ $group == slow && $n != *_slow ]] && continue
+    names+=("$n")
+done
 if [[ ${#names[@]} -eq 0 ]]; then
     echo "no tests selected" >&2
     exit 2
