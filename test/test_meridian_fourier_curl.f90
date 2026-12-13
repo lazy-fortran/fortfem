@@ -495,9 +495,7 @@ contains
         call meridian_fourier_curl_curl(fs, modes, nphi, cpd, s, st)
         call record(st == 0, "coupled assemblies")
         dm1 = to_dense(m1); dm2 = to_dense(m2); ds = to_dense(s)
-        err = maxval(abs(dm1 - transpose(dm1)))/maxval(abs(dm1))
-        err = max(err, maxval(abs(dm2 - transpose(dm2)))/maxval(abs(dm2)))
-        err = max(err, maxval(abs(ds - transpose(ds)))/maxval(abs(ds)))
+        err = max(asymmetry(dm1), asymmetry(dm2), asymmetry(ds))
         print '(a, es10.3)', "  asymmetry: ", err
         call record(err <= 1.0e-14_dp, "mass and curl-curl blocks are symmetric")
         call record(cholesky_ok(dm1), "V1 mass is positive definite")
@@ -761,5 +759,16 @@ contains
             w(i) = 2.0_dp/((1.0_dp - z*z)*pp*pp)
         end do
     end subroutine gauss_legendre
+
+    ! A temporary transpose: nvfortran 26.3 fails internally (normalize_forall)
+    ! on maxval(abs(a - transpose(a))) in one expression.
+    function asymmetry(a) result(err)
+        real(dp), intent(in) :: a(:, :)
+        real(dp) :: err
+        real(dp), allocatable :: at(:, :)
+
+        at = transpose(a)
+        err = maxval(abs(a - at))/maxval(abs(a))
+    end function asymmetry
 
 end program test_meridian_fourier_curl
