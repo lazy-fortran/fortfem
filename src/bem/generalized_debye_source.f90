@@ -16,6 +16,7 @@ module fortfem_generalized_debye_source
     !! IGA, and nonmatching surface spaces because all maps are explicit.
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fortfem_kinds, only: dp
+    use fortfem_finite, only: finite_complex => all_finite
     implicit none
     private
 
@@ -518,20 +519,5 @@ contains
 
         equal = all(shape(first) == shape(second))
     end function same_shape
-
-    pure logical function finite_complex(values) result(valid)
-        complex(dp), intent(in) :: values(..)
-
-        select rank (values)
-            rank (1)
-            valid = all(ieee_is_finite(real(values, dp))) .and. &
-                all(ieee_is_finite(aimag(values)))
-            rank (2)
-            valid = all(ieee_is_finite(real(values, dp))) .and. &
-                all(ieee_is_finite(aimag(values)))
-            rank default
-            valid = .false.
-        end select
-    end function finite_complex
 
 end module fortfem_generalized_debye_source

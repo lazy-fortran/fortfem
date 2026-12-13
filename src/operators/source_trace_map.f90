@@ -10,6 +10,7 @@ module fortfem_source_trace_map
     !! source/target work pairings with a positive target-side weight.
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fortfem_kinds, only: dp
+    use fortfem_finite, only: finite_complex => all_finite
     use fortsparse, only: fortsparse_status_t, status_set, &
         FORTSPARSE_INVALID_MATRIX, FORTSPARSE_OK
     implicit none
@@ -157,21 +158,5 @@ contains
             size(source_coefficients) == size(source_matrix, 2) .and. &
             finite_complex(source_matrix) .and. finite_complex(source_coefficients)
     end function valid_map_inputs
-
-    logical function finite_complex(values) result(valid)
-        complex(dp), intent(in) :: values(..)
-
-        valid = .true.
-        select rank (values)
-        rank (1)
-            valid = all(ieee_is_finite(real(values, dp))) .and. &
-                all(ieee_is_finite(aimag(values)))
-        rank (2)
-            valid = all(ieee_is_finite(real(values, dp))) .and. &
-                all(ieee_is_finite(aimag(values)))
-        rank default
-            valid = .false.
-        end select
-    end function finite_complex
 
 end module fortfem_source_trace_map

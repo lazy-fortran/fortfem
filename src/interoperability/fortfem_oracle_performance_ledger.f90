@@ -11,6 +11,7 @@ module fortfem_oracle_performance_ledger
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use, intrinsic :: iso_fortran_env, only: int64
     use fortfem_kinds, only: dp
+    use fortfem_finite, only: finite_real => all_finite
     use fortfem_oracle_manifest, only: &
         oracle_manifest_t, validate_oracle_manifest
     implicit none
@@ -291,19 +292,5 @@ contains
             finite_real(total_dot) .and. finite_real(memory_dot) .and. &
             finite_real(tolerance_dot) .and. finite_real(weights_dot)
     end function valid_jvp_shapes
-
-    logical function finite_real(values) result(valid)
-        real(dp), intent(in) :: values(..)
-
-        valid = .true.
-        select rank (values)
-        rank (1)
-            valid = all(ieee_is_finite(values))
-        rank (2)
-            valid = all(ieee_is_finite(values))
-        rank default
-            valid = .false.
-        end select
-    end function finite_real
 
 end module fortfem_oracle_performance_ledger

@@ -8,6 +8,7 @@ module fortfem_boundary_response_diagnostics
     !! select an equation or normalization convention.
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fortfem_kinds, only: dp
+    use fortfem_finite, only: finite_complex => all_finite
     implicit none
     private
 
@@ -62,24 +63,5 @@ contains
         end do
         status = 0
     end subroutine evaluate_weighted_boundary_response_diagnostics
-
-    logical function finite_complex(values) result(valid)
-        complex(dp), intent(in) :: values(..)
-
-        valid = .true.
-        select rank (values)
-        rank (0)
-            valid = ieee_is_finite(real(values, dp)) .and. &
-                ieee_is_finite(aimag(values))
-        rank (1)
-            valid = all(ieee_is_finite(real(values, dp))) .and. &
-                all(ieee_is_finite(aimag(values)))
-        rank (2)
-            valid = all(ieee_is_finite(real(values, dp))) .and. &
-                all(ieee_is_finite(aimag(values)))
-        rank default
-            valid = .false.
-        end select
-    end function finite_complex
 
 end module fortfem_boundary_response_diagnostics

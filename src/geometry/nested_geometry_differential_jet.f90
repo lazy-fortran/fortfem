@@ -12,6 +12,7 @@ module fortfem_nested_geometry_differential_jet
     !! division by zero out of generated/client code.
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fortfem_kinds, only: dp
+    use fortfem_finite, only: all_finite
     use fortsparse, only: fortsparse_status_t, status_set, &
                           FORTSPARSE_INVALID_MATRIX, FORTSPARSE_OK
     implicit none
@@ -810,23 +811,5 @@ real(dp), intent(in) :: determinant_gradient_bar(:, :), determinant_hessian_bar(
         inverse_jacobian = 0.0_dp
         inverse_jacobian_gradient = 0.0_dp
     end subroutine clear_outputs
-
-    logical function all_finite(values) result(valid)
-        real(dp), intent(in) :: values(..)
-        select rank (values)
-        rank (1)
-            valid = all(ieee_is_finite(values))
-        rank (2)
-            valid = all(ieee_is_finite(values))
-        rank (3)
-            valid = all(ieee_is_finite(values))
-        rank (4)
-            valid = all(ieee_is_finite(values))
-        rank (5)
-            valid = all(ieee_is_finite(values))
-        rank default
-            valid = .false.
-        end select
-    end function all_finite
 
 end module fortfem_nested_geometry_differential_jet
