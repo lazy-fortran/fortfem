@@ -195,3 +195,26 @@ add_test(NAME test_fci_transport_pollution_circle_interpolation
 set_tests_properties(test_fci_transport_pollution_circle_interpolation PROPERTIES
     LABELS "fci;acceptance;fast" PROCESSORS 1
     ENVIRONMENT "OMP_NUM_THREADS=1;OPENBLAS_NUM_THREADS=1")
+
+# The pollution tests refine in binary128, which e.g. Flang on arm64 lacks.
+# There they are reported by CTest as Disabled, not dropped.
+include(CheckFortranSourceCompiles)
+check_fortran_source_compiles("
+program probe_real128
+    use, intrinsic :: iso_fortran_env, only: real128
+    real(real128) :: x
+    x = 1.0_real128
+    if (x < 0.0_real128) stop 1
+end program probe_real128
+" FORTFEM_HAVE_REAL128 SRC_EXT f90)
+if(NOT FORTFEM_HAVE_REAL128)
+    message(WARNING "No real128 in ${CMAKE_Fortran_COMPILER_ID}: "
+        "test_fci_transport_pollution and the tests running it are disabled")
+    set_target_properties(test_fci_transport_pollution PROPERTIES EXCLUDE_FROM_ALL TRUE)
+    get_property(_fci_tests DIRECTORY PROPERTY TESTS)
+    foreach(_test IN LISTS _fci_tests)
+        if(_test MATCHES "^test_fci_transport_pollution")
+            set_tests_properties(${_test} PROPERTIES DISABLED TRUE)
+        endif()
+    endforeach()
+endif()

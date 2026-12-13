@@ -17,7 +17,6 @@ contains
                 base = ni(1)*(j - 1 + ni(2)*(k - 1))
                 dest = no(1)*(j - 1 + ni(2)*(k - 1))
                 do r = 1, ni(1)
-                    !$omp simd
                     do i = 1, no(1)
                         t1(dest + i) = t1(dest + i) + a(i, r)*u(base + r)
                     end do
@@ -28,7 +27,6 @@ contains
         do k = 1, ni(3)
             do j = 1, no(2)
                 do r = 1, ni(2)
-                    !$omp simd
                     do i = 1, no(1)
                         dest = i + no(1)*(j - 1 + no(2)*(k - 1))
                         base = i + no(1)*(r - 1 + ni(2)*(k - 1))
@@ -40,7 +38,6 @@ contains
         v(1:product(no)) = 0.0_dp
         do k = 1, no(3)
             do r = 1, ni(3)
-                !$omp simd
                 do i = 1, no(1)*no(2)
                     dest = i + no(1)*no(2)*(k - 1)
                     base = i + no(1)*no(2)*(r - 1)

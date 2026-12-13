@@ -292,9 +292,9 @@ contains
                 monomial,gradient)
             select case(kind)
             case(1)
-                include '../generated/fortfem_triangle_candidate1_order1.inc'
+                include 'fortfem_triangle_candidate1_order1.inc'
             case(2)
-                include '../generated/fortfem_triangle_candidate2_order1.inc'
+                include 'fortfem_triangle_candidate2_order1.inc'
             end select
         end do
     end subroutine evaluate_second_kind_candidates
@@ -314,9 +314,9 @@ contains
                 monomial,gradient,hessian)
             select case(kind)
             case(1)
-                include '../generated/fortfem_triangle_candidate1_order2.inc'
+                include 'fortfem_triangle_candidate1_order2.inc'
             case(2)
-                include '../generated/fortfem_triangle_candidate2_order2.inc'
+                include 'fortfem_triangle_candidate2_order2.inc'
             end select
         end do
     end subroutine evaluate_second_kind_candidates_jvp

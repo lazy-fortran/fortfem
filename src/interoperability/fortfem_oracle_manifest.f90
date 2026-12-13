@@ -70,9 +70,9 @@ module fortfem_oracle_manifest
         integer :: spatial_dimension = 0
         integer :: sample_count = 0
         logical :: success = .false.
-        type(oracle_normalization_t) :: normalization
-        type(oracle_tolerance_t) :: tolerances
-        type(oracle_timing_t) :: timing
+        type(oracle_normalization_t) :: normalization = oracle_normalization_t()
+        type(oracle_tolerance_t) :: tolerances = oracle_tolerance_t()
+        type(oracle_timing_t) :: timing = oracle_timing_t()
     end type oracle_manifest_t
 
     public :: initialize_oracle_manifest

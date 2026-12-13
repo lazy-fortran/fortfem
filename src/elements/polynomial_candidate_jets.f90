@@ -12,7 +12,7 @@ contains
         power=1.0_dp
         do factor=1,degree
             previous_power=power
-            include '../generated/fortfem_power_multiply.inc'
+            include 'fortfem_power_multiply.inc'
         end do
     end function evaluate_integer_power
     pure subroutine power_jet(coordinate,degree,value,gradient,hessian)
@@ -26,9 +26,9 @@ contains
         do factor=1,degree
             second_previous_power=previous_power
             previous_power=power
-            include '../generated/fortfem_power_multiply.inc'
+            include 'fortfem_power_multiply.inc'
         end do
-        include '../generated/fortfem_cached_power_jet.inc'
+        include 'fortfem_cached_power_jet.inc'
     end subroutine power_jet
     pure subroutine evaluate_monomial_jet2(point,powers,value,gradient,hessian)
         real(dp),intent(in)::point(2)
@@ -42,9 +42,9 @@ contains
                 factor_values(coordinate),factor_gradients(coordinate),factor_hessians(coordinate))
         end do
         if(present(hessian))then
-            include '../generated/fortfem_monomial_jet2_order2.inc'
+            include 'fortfem_monomial_jet2_order2.inc'
         else
-            include '../generated/fortfem_monomial_jet2_order1.inc'
+            include 'fortfem_monomial_jet2_order1.inc'
         end if
     end subroutine evaluate_monomial_jet2
     pure subroutine evaluate_monomial_jet3(point,powers,value,gradient,hessian)
@@ -59,9 +59,9 @@ contains
                 factor_values(coordinate),factor_gradients(coordinate),factor_hessians(coordinate))
         end do
         if(present(hessian))then
-            include '../generated/fortfem_monomial_jet3_order2.inc'
+            include 'fortfem_monomial_jet3_order2.inc'
         else
-            include '../generated/fortfem_monomial_jet3_order1.inc'
+            include 'fortfem_monomial_jet3_order1.inc'
         end if
     end subroutine evaluate_monomial_jet3
 end module fortfem_polynomial_candidate_jets

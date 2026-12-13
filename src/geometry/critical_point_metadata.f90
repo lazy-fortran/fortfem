@@ -8,6 +8,7 @@ module fortfem_critical_point_metadata
     !! are fixed discrete metadata for the JVP/VJP actions.
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fortfem_kinds, only: dp
+    use fortfem_finite, only: all_finite
     use fortsparse, only: fortsparse_status_t, status_set, &
                           FORTSPARSE_INVALID_MATRIX, FORTSPARSE_OK
     implicit none
@@ -295,19 +296,5 @@ contains
         if (allocated(metadata%classification)) deallocate (metadata%classification)
         if (allocated(metadata%contour_kind)) deallocate (metadata%contour_kind)
     end subroutine clear_metadata
-
-    logical function all_finite(values) result(valid)
-        real(dp), intent(in) :: values(..)
-        select rank (values)
-        rank (1)
-            valid = all(ieee_is_finite(values))
-        rank (2)
-            valid = all(ieee_is_finite(values))
-        rank (3)
-            valid = all(ieee_is_finite(values))
-        rank default
-            valid = .false.
-        end select
-    end function all_finite
 
 end module fortfem_critical_point_metadata

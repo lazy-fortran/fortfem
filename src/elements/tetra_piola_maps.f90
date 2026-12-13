@@ -48,7 +48,7 @@ contains
         if (inverse_status /= 0) return
 
         do basis = 1, dof_count
-            include "../generated/fortfem_tetra_covariant.inc"
+            include "fortfem_tetra_covariant.inc"
         end do
         status = 0
     end subroutine map_tetra_nedelec_covariant
@@ -92,7 +92,7 @@ contains
             inverse_status)
         if (inverse_status /= 0) return
         do basis = 1, size(reference_values, 2)
-            include "../generated/fortfem_tetra_covariant_jvp.inc"
+            include "fortfem_tetra_covariant_jvp.inc"
         end do
         status = 0
     end subroutine map_tetra_nedelec_covariant_jvp
@@ -144,7 +144,7 @@ contains
         direct_jacobian_bar = 0.0_dp
         determinant_bar = 0.0_dp
         do basis = 1, size(reference_values, 2)
-            include "../generated/fortfem_tetra_covariant_vjp.inc"
+            include "fortfem_tetra_covariant_vjp.inc"
             inverse_jacobian_bar = inverse_jacobian_bar + inverse_jacobian_bar_local
             direct_jacobian_bar = direct_jacobian_bar + direct_jacobian_bar_local
             determinant_bar = determinant_bar + determinant_bar_local
@@ -203,7 +203,7 @@ contains
         if (determinant <= tolerance) return
 
         do basis = 1, dof_count
-            include "../generated/fortfem_tetra_contravariant.inc"
+            include "fortfem_tetra_contravariant.inc"
         end do
         status = 0
     end subroutine map_tetra_rt_contravariant
@@ -246,7 +246,7 @@ contains
         end if
         call det3_jvp(jacobian, jacobian_dot, determinant_dot)
         do basis = 1, size(reference_values, 2)
-            include "../generated/fortfem_tetra_contravariant_jvp.inc"
+            include "fortfem_tetra_contravariant_jvp.inc"
         end do
         status = 0
     end subroutine map_tetra_rt_contravariant_jvp
@@ -293,7 +293,7 @@ contains
         end if
         determinant_bar = 0.0_dp
         do basis = 1, size(reference_values, 2)
-            include "../generated/fortfem_tetra_contravariant_vjp.inc"
+            include "fortfem_tetra_contravariant_vjp.inc"
             jacobian_bar = jacobian_bar + direct_jacobian_bar_local
             determinant_bar = determinant_bar + determinant_bar_local
         end do

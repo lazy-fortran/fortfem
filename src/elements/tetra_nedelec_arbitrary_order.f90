@@ -496,11 +496,11 @@ contains
         curl_accumulators=curls_dot(:,candidate)
         select case(component)
         case(1)
-            include '../generated/fortfem_tetra_component1_order2.inc'
+            include 'fortfem_tetra_component1_order2.inc'
         case(2)
-            include '../generated/fortfem_tetra_component2_order2.inc'
+            include 'fortfem_tetra_component2_order2.inc'
         case(3)
-            include '../generated/fortfem_tetra_component3_order2.inc'
+            include 'fortfem_tetra_component3_order2.inc'
         end select
     end subroutine add_candidate_term_jvp
 
@@ -658,11 +658,11 @@ contains
         curl_accumulators=curls(:,candidate)
         select case(component)
         case(1)
-            include '../generated/fortfem_tetra_component1_order1.inc'
+            include 'fortfem_tetra_component1_order1.inc'
         case(2)
-            include '../generated/fortfem_tetra_component2_order1.inc'
+            include 'fortfem_tetra_component2_order1.inc'
         case(3)
-            include '../generated/fortfem_tetra_component3_order1.inc'
+            include 'fortfem_tetra_component3_order1.inc'
         end select
     end subroutine add_candidate_term
 
