@@ -548,7 +548,8 @@ contains
         !$omp end parallel do
     end subroutine
 
-    pure real(dp) function double_sum(x0, src, v, j1, j2) result(acc)
+    ! Not PURE: nvfortran rejects the OpenMP SIMD reduction in PURE procedures.
+    real(dp) function double_sum(x0, src, v, j1, j2) result(acc)
         ! sum over the sources j1..j2 of (x0 - y).A v/|x0 - y|^3
         real(dp), intent(in) :: x0(3), src(:, :), v(:)
         integer, intent(in) :: j1, j2
@@ -563,7 +564,7 @@ contains
         end do
     end function
 
-    pure real(dp) function single_sum(x0, src, area, v, j1, j2) result(acc)
+    real(dp) function single_sum(x0, src, area, v, j1, j2) result(acc)
         ! sum over the sources j1..j2 of |A| v/|x0 - y|
         real(dp), intent(in) :: x0(3), src(:, :), area(:), v(:)
         integer, intent(in) :: j1, j2

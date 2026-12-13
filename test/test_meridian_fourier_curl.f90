@@ -136,6 +136,22 @@ contains
 
 end module meridian_fourier_curl_fields
 
+module meridian_fourier_curl_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use fortfem_kinds, only: dp
+    implicit none
+
+contains
+
+    subroutine ident_map(p, x)
+        real(dp), intent(in) :: p(2)
+        real(dp), intent(out) :: x(2)
+        x = p
+    end subroutine ident_map
+
+end module meridian_fourier_curl_callbacks
+
 program test_meridian_fourier_curl
     !! Mode-coupled real-Fourier forms on the curl complex:
     !!  1. a phi-independent coefficient reproduces the per-n forms exactly
@@ -163,6 +179,7 @@ program test_meridian_fourier_curl
     use meridian_fourier_curl_fields, only: identity_t, coupled_t, periodic_t, field_t, &
         coupled_tensor, series, field_a, field_b, zc
     use meridian_test_meshes, only: make_warped_rectangle_mesh
+    use meridian_fourier_curl_callbacks, only: ident_map
     implicit none
 
     real(dp), parameter :: pi = acos(-1.0_dp)
@@ -629,11 +646,6 @@ contains
             "gradient coupling exact on polynomial-trigonometric fields")
     end subroutine test_exact_forms
 
-    subroutine ident_map(p, x)
-        real(dp), intent(in) :: p(2)
-        real(dp), intent(out) :: x(2)
-        x = p
-    end subroutine ident_map
 
     function field_dofs(fs, f) result(x)
         !! Fourier-V1 dofs of the field of meridian_fourier_curl_fields.

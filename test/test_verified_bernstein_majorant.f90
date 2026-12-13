@@ -1,3 +1,75 @@
+module verified_bernstein_majorant_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use fortfem_verified_bernstein_products, only: verified_bernstein_affine_product
+    use fortfem_kinds, only: dp
+    use fortnum_interval, only: interval_t, interval, operator(+), operator(-), operator(*)
+    implicit none
+    integer, allocatable :: triangles(:, :)
+    real(dp), allocatable :: vertices(:, :)
+    integer :: mode
+    integer :: tail_mode
+
+contains
+
+    subroutine tail(cell, radius, ok)
+        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+        integer, intent(in) :: cell
+        type(interval_t), intent(out) :: radius
+        logical, intent(out) :: ok
+        ok = tail_mode /= 3 .and. cell > 0
+        radius = interval(0.0_dp)
+        if (tail_mode == 1) radius = interval(2.0_dp)
+        if (tail_mode == 2) radius = interval(-1.0_dp)
+        if (tail_mode == 4) radius%hi = ieee_value(0.0_dp, ieee_quiet_nan)
+    end subroutine tail
+
+    subroutine numerator(cell, coefficients, ok)
+        !! Bernstein coefficients of s = (1+x)^2 f: mode 1 degree 4,
+        !! s = -(1+x) lap u + u_x; mode 2 the constant 2; mode 3 zero.
+        integer, intent(in) :: cell
+        type(interval_t), intent(out) :: coefficients(:)
+        logical, intent(out) :: ok
+        type(interval_t) :: x(3), y(3), one(3), mx(3), my(3), s(28)
+        integer :: j
+        ok = mode /= 4
+        coefficients = interval(0.0_dp)
+        if (mode == 2) coefficients = interval(2.0_dp)
+        if (mode /= 1) return
+        do j = 1, 3
+            x(j) = interval(vertices(1, triangles(j, cell)))
+            y(j) = interval(vertices(2, triangles(j, cell)))
+        end do
+        one = interval(1.0_dp); mx = one - x; my = one - y
+        ! s = (1+x)(2 y(1-y)(1+x-y) + 2 x(1-x)(1+x-y)
+        !     - 2(1-2x) y(1-y) + 2 x(1-x)(1-2y))
+        !     + (1-2x) y(1-y)(1+x-y) + x(1-x) y(1-y).
+        s = interval(0.0_dp)
+        s = s + 2.0_dp*product4([y, my, one + x - y, one + x])
+        s = s + 2.0_dp*product4([x, mx, one + x - y, one + x])
+        s = s - 2.0_dp*product4([one - 2.0_dp*x, y, my, one + x])
+        s = s + 2.0_dp*product4([x, mx, one - 2.0_dp*y, one + x])
+        s = s + product4([one - 2.0_dp*x, y, my, one + x - y])
+        s = s + product4([x, mx, y, my])
+        ok = size(coefficients) == 15
+        if (ok) coefficients = s(1:15)
+    end subroutine numerator
+
+    function product4(factors) result(r)
+        !! Degree-4 Bernstein coefficients (first 15 entries) of the product of
+        !! four affine factors given by their vertex values.
+        type(interval_t), intent(in) :: factors(12)
+        type(interval_t) :: r(28), c(28)
+        integer :: f
+        c = interval(1.0_dp)
+        do f = 0, 3
+            call verified_bernstein_affine_product(f, c, factors(3*f + 1:3*f + 3), r)
+            c = r
+        end do
+    end function product4
+
+end module verified_bernstein_majorant_callbacks
+
 program test_verified_bernstein_majorant
     !! Verified Bernstein audit of sampled RT_k equilibrated fluxes (k = 1, 2, 3).
     !! Independent oracles: Duffy-quadrature energy errors and the sampled
@@ -13,15 +85,16 @@ program test_verified_bernstein_majorant
     use fortfem_verified_bernstein_majorant, only: verified_bernstein_majorant, &
         VERIFIED_BERNSTEIN_OK, VERIFIED_BERNSTEIN_BAD_SOURCE
     use fortfem_verified_bernstein_products, only: verified_bernstein_affine_product
+    use verified_bernstein_majorant_callbacks, only: numerator, tail, tail_mode, mode, vertices, triangles
     implicit none
     real(dp), parameter :: pi = acos(-1.0_dp)
-    real(dp), allocatable :: vertices(:, :), xi(:), eta(:), w(:), weight(:)
+    real(dp), allocatable :: xi(:), eta(:), w(:), weight(:)
     real(dp), allocatable :: nodal(:)
-    integer, allocatable :: triangles(:, :), cells(:, :)
+    integer, allocatable :: cells(:, :)
     type(equilibrated_flux_estimate_t) :: est
     type(interval_t) :: bound, flux, residual, cf
     real(dp) :: error, sampled
-    integer :: status, k, mode, tail_mode, power
+    integer :: status, k, power
 
     ! C_F = 1/(sqrt(2) pi sqrt(A_min)) with A_min = 1/2; 0.3184 > 1/pi.
     cf = interval(0.3184_dp)
@@ -158,17 +231,6 @@ contains
         ok = cell == 1
     end subroutine cubic_numerator
 
-    subroutine tail(cell, radius, ok)
-        use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
-        integer, intent(in) :: cell
-        type(interval_t), intent(out) :: radius
-        logical, intent(out) :: ok
-        ok = tail_mode /= 3 .and. cell > 0
-        radius = interval(0.0_dp)
-        if (tail_mode == 1) radius = interval(2.0_dp)
-        if (tail_mode == 2) radius = interval(-1.0_dp)
-        if (tail_mode == 4) radius%hi = ieee_value(0.0_dp, ieee_quiet_nan)
-    end subroutine tail
 
     subroutine square_mesh(n, points, cells)
         integer, intent(in) :: n
@@ -326,48 +388,6 @@ contains
         end do
     end subroutine shape_gradients
 
-    subroutine numerator(cell, coefficients, ok)
-        !! Bernstein coefficients of s = (1+x)^2 f: mode 1 degree 4,
-        !! s = -(1+x) lap u + u_x; mode 2 the constant 2; mode 3 zero.
-        integer, intent(in) :: cell
-        type(interval_t), intent(out) :: coefficients(:)
-        logical, intent(out) :: ok
-        type(interval_t) :: x(3), y(3), one(3), mx(3), my(3), s(28)
-        integer :: j
-        ok = mode /= 4
-        coefficients = interval(0.0_dp)
-        if (mode == 2) coefficients = interval(2.0_dp)
-        if (mode /= 1) return
-        do j = 1, 3
-            x(j) = interval(vertices(1, triangles(j, cell)))
-            y(j) = interval(vertices(2, triangles(j, cell)))
-        end do
-        one = interval(1.0_dp); mx = one - x; my = one - y
-        ! s = (1+x)(2 y(1-y)(1+x-y) + 2 x(1-x)(1+x-y)
-        !     - 2(1-2x) y(1-y) + 2 x(1-x)(1-2y))
-        !     + (1-2x) y(1-y)(1+x-y) + x(1-x) y(1-y).
-        s = interval(0.0_dp)
-        s = s + 2.0_dp*product4([y, my, one + x - y, one + x])
-        s = s + 2.0_dp*product4([x, mx, one + x - y, one + x])
-        s = s - 2.0_dp*product4([one - 2.0_dp*x, y, my, one + x])
-        s = s + 2.0_dp*product4([x, mx, one - 2.0_dp*y, one + x])
-        s = s + product4([one - 2.0_dp*x, y, my, one + x - y])
-        s = s + product4([x, mx, y, my])
-        ok = size(coefficients) == 15
-        if (ok) coefficients = s(1:15)
-    end subroutine numerator
 
-    function product4(factors) result(r)
-        !! Degree-4 Bernstein coefficients (first 15 entries) of the product of
-        !! four affine factors given by their vertex values.
-        type(interval_t), intent(in) :: factors(12)
-        type(interval_t) :: r(28), c(28)
-        integer :: f
-        c = interval(1.0_dp)
-        do f = 0, 3
-            call verified_bernstein_affine_product(f, c, factors(3*f + 1:3*f + 3), r)
-            c = r
-        end do
-    end function product4
 
 end program test_verified_bernstein_majorant

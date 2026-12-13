@@ -47,6 +47,8 @@ contains
         integer, intent(out) :: status
 
         real(dp) :: determinant, jacobian(3, 3)
+        type(tetra_vector_samples_t) :: points, samples
+        integer :: edge, face, node
 
         jacobian(:, 1) = vertices(:, 2) - vertices(:, 1)
         jacobian(:, 2) = vertices(:, 3) - vertices(:, 1)
@@ -55,25 +57,28 @@ contains
         status = 1
         if (determinant <= 64.0_dp*epsilon(1.0_dp)* &
             max(1.0_dp, maxval(abs(jacobian))**3)) return
-        call interpolate_reference_tetra_nedelec( &
-            basis, pulled_back_field, dofs, status)
-
-    contains
-
-        pure subroutine pulled_back_field(reference_point, value)
-            real(dp), intent(in) :: reference_point(3)
-            real(dp), intent(out) :: value(3)
-
-            real(dp) :: physical_point(3), physical_value(3)
-
-            physical_point = vertices(:, 1) + &
-                matmul(jacobian, reference_point)
-            call field( &
-                physical_point(1), physical_point(2), physical_point(3), &
-                physical_value)
-            value = matmul(transpose(jacobian), physical_value)
-        end subroutine pulled_back_field
-
+        ! Sampling at the mapped points needs no closure, which Flang would
+        ! pass through a stack trampoline that macOS on arm64 cannot execute.
+        call tetra_nedelec_interpolation_points(basis, vertices, points, status)
+        if (status /= 0) return
+        samples = points
+        do edge = 1, size(points%edge, 3)
+            do node = 1, size(points%edge, 2)
+                call field(points%edge(1, node, edge), points%edge(2, node, edge), &
+                    points%edge(3, node, edge), samples%edge(:, node, edge))
+            end do
+        end do
+        do face = 1, size(points%face, 3)
+            do node = 1, size(points%face, 2)
+                call field(points%face(1, node, face), points%face(2, node, face), &
+                    points%face(3, node, face), samples%face(:, node, face))
+            end do
+        end do
+        do node = 1, size(points%volume, 2)
+            call field(points%volume(1, node), points%volume(2, node), &
+                points%volume(3, node), samples%volume(:, node))
+        end do
+        call interpolate_sampled_physical_tetra_nedelec(basis, vertices, samples, dofs, status)
     end subroutine interpolate_physical_tetra_nedelec
 
     subroutine interpolate_reference_tetra_nedelec( &

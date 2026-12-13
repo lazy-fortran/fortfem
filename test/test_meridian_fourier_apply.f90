@@ -34,6 +34,22 @@ contains
 
 end module meridian_fourier_apply_fields
 
+module meridian_fourier_apply_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use fortfem_kinds, only: dp
+    implicit none
+
+contains
+
+    subroutine ident_map(p, x)
+        real(dp), intent(in) :: p(2)
+        real(dp), intent(out) :: x(2)
+        x = p
+    end subroutine ident_map
+
+end module meridian_fourier_apply_callbacks
+
 program test_meridian_fourier_apply
     !! The matrix-free FFT apply equals the assembled mode-coupled operator
     !! (mass on V1 and V2, curl-curl) for a random vector, to roundoff, for
@@ -51,6 +67,7 @@ program test_meridian_fourier_apply
         meridian_fourier_curl_curl, meridian_fourier_curl
     use fortsparse, only: csc_t, csc_matvec, csc_transpose, fortsparse_status_t
     use meridian_fourier_apply_fields, only: apply_tensor_t
+    use meridian_fourier_apply_callbacks, only: ident_map
     implicit none
 
     type(mesh_2d_t) :: pmesh, topo
@@ -82,11 +99,6 @@ program test_meridian_fourier_apply
 
 contains
 
-    subroutine ident_map(p, x)
-        real(dp), intent(in) :: p(2)
-        real(dp), intent(out) :: x(2)
-        x = p
-    end subroutine ident_map
 
     subroutine compare_mass(space, modes, nphi)
         integer, intent(in) :: space, modes, nphi

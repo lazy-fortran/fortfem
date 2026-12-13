@@ -1,3 +1,85 @@
+module equilibrated_hcurl_meridian_sheet_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use fortfem_meridian_curved_mesh, only: meridian_mesh_t
+    use fortfem_kinds, only: dp
+    implicit none
+    integer, parameter :: mode = 2
+    complex(dp), parameter :: csheet = (0.7_dp, 0.4_dp)
+    complex(dp), parameter :: ca2 = (0.8_dp, -0.3_dp)
+    complex(dp), parameter :: ca1 = (1.0_dp, 0.5_dp)
+    real(dp) :: boundary_scale
+    logical, allocatable :: upper(:)
+    real(dp) :: sign_g
+    type(meridian_mesh_t) :: mm
+
+contains
+
+    subroutine piecewise_a(x, v)
+        real(dp), intent(in) :: x(2)
+        complex(dp), intent(out) :: v(3)
+        real(dp) :: r, z
+
+        r = x(1)
+        z = x(2)
+        v(1) = ca1*(1.0_dp + 0.5_dp*z + 0.3_dp*r + 0.2_dp*r*z - 0.4_dp*z*z)
+        v(2) = (0.0_dp, 0.0_dp)
+        v(3) = ca2*(-0.7_dp + 0.4_dp*r + 0.6_dp*z + 0.3_dp*r*r - 0.5_dp*r*z)
+        if (z > 0) v(1) = v(1) + csheet*z
+    end subroutine piecewise_a
+
+    subroutine piecewise_j(x, v)
+        !! mu0 J_pol = (1/R) (-rot90 grad(R w) + n^2 A / R), w = rot A, on each
+        !! side of Z = 0 (the extra field c Z e_R has w = -c).
+        real(dp), intent(in) :: x(2)
+        complex(dp), intent(out) :: v(3)
+        complex(dp) :: w, wr, wz, a(3)
+        real(dp) :: r, nn
+
+        r = x(1)
+        nn = real(mode, dp)
+        call piecewise_a(x, a)
+        w = rot_a(x)
+        wr = ca2*(0.6_dp) - ca1*(0.2_dp)
+        wz = ca2*(-0.5_dp) + ca1*(0.8_dp)
+        if (x(2) > 0) w = w - csheet
+        v(1) = (r*wz + nn*nn*a(1)/r)/r
+        v(2) = (0.0_dp, 0.0_dp)
+        v(3) = (-(w + r*wr) + nn*nn*a(3)/r)/r
+    end subroutine piecewise_j
+
+    subroutine load(cell, edge, tau, g)
+        !! Sheet: G = -R c on Z = 0 (oriented along +R, left = upper);
+        !! boundary: G_b = R rot A of the cell's side.
+        integer, intent(in) :: cell, edge
+        real(dp), intent(in) :: tau
+        complex(dp), intent(out) :: g
+        real(dp) :: p(2, 3), x(2)
+        complex(dp) :: w
+
+        p = mm%topology%vertices(:, mm%topology%triangles(1:3, cell))
+        x = (1.0_dp - tau)*p(:, edge) + tau*p(:, mod(edge, 3) + 1)
+        if (abs(p(2, edge)) < 1.0e-12_dp .and. &
+            abs(p(2, mod(edge, 3) + 1)) < 1.0e-12_dp) then
+            g = -sign_g*x(1)*csheet
+        else
+            w = rot_a(x)
+            if (upper(cell)) w = w - csheet
+            g = boundary_scale*x(1)*w
+        end if
+    end subroutine load
+
+    complex(dp) function rot_a(x) result(w)
+        !! rot A = d_R A_Z - d_Z A_R of piecewise_a (side by Z, upper for Z = 0
+        !! taken from the caller).
+        real(dp), intent(in) :: x(2)
+
+        w = ca2*(0.4_dp + 0.6_dp*x(1) - 0.5_dp*x(2)) &
+            - ca1*(0.5_dp + 0.2_dp*x(1) - 0.8_dp*x(2))
+    end function rot_a
+
+end module equilibrated_hcurl_meridian_sheet_callbacks
+
 program test_equilibrated_hcurl_meridian_sheet
     !! Edge (sheet) loads and the free-trace hook of the meridian per-n
     !! H(curl) equilibrated bound, by exact recovery on the straight mesh of
@@ -23,18 +105,13 @@ program test_equilibrated_hcurl_meridian_sheet
         meridian_mesh_from_map
     use fortfem_meridian_feec_n, only: meridian_feec_build, meridian_feec_t
     use meridian_test_fields, only: project
+    use equilibrated_hcurl_meridian_sheet_callbacks, only: load, piecewise_a, piecewise_j, ca1, ca2, mode, mm, sign_g, upper, boundary_scale
     implicit none
 
-    complex(dp), parameter :: ca1 = (1.0_dp, 0.5_dp), ca2 = (0.8_dp, -0.3_dp)
-    complex(dp), parameter :: csheet = (0.7_dp, 0.4_dp)
-    integer, parameter :: mode = 2
-    type(meridian_mesh_t) :: mm
     type(meridian_feec_t) :: fs, fsd
     type(meridian_hcurl_estimate_t) :: est, est2
     complex(dp), allocatable :: u(:)
     integer, allocatable :: sheet_cell(:), sheet_edge(:), all_cell(:), all_edge(:)
-    logical, allocatable :: upper(:)
-    real(dp) :: sign_g, boundary_scale
     integer :: status
     logical :: ok
 
@@ -177,67 +254,8 @@ contains
             (abs(a(2) - 0.5_dp) < tol .and. abs(b(2) - 0.5_dp) < tol)
     end function same_side
 
-    subroutine piecewise_a(x, v)
-        real(dp), intent(in) :: x(2)
-        complex(dp), intent(out) :: v(3)
-        real(dp) :: r, z
 
-        r = x(1)
-        z = x(2)
-        v(1) = ca1*(1.0_dp + 0.5_dp*z + 0.3_dp*r + 0.2_dp*r*z - 0.4_dp*z*z)
-        v(2) = (0.0_dp, 0.0_dp)
-        v(3) = ca2*(-0.7_dp + 0.4_dp*r + 0.6_dp*z + 0.3_dp*r*r - 0.5_dp*r*z)
-        if (z > 0) v(1) = v(1) + csheet*z
-    end subroutine piecewise_a
 
-    complex(dp) function rot_a(x) result(w)
-        !! rot A = d_R A_Z - d_Z A_R of piecewise_a (side by Z, upper for Z = 0
-        !! taken from the caller).
-        real(dp), intent(in) :: x(2)
 
-        w = ca2*(0.4_dp + 0.6_dp*x(1) - 0.5_dp*x(2)) &
-            - ca1*(0.5_dp + 0.2_dp*x(1) - 0.8_dp*x(2))
-    end function rot_a
-
-    subroutine piecewise_j(x, v)
-        !! mu0 J_pol = (1/R) (-rot90 grad(R w) + n^2 A / R), w = rot A, on each
-        !! side of Z = 0 (the extra field c Z e_R has w = -c).
-        real(dp), intent(in) :: x(2)
-        complex(dp), intent(out) :: v(3)
-        complex(dp) :: w, wr, wz, a(3)
-        real(dp) :: r, nn
-
-        r = x(1)
-        nn = real(mode, dp)
-        call piecewise_a(x, a)
-        w = rot_a(x)
-        wr = ca2*(0.6_dp) - ca1*(0.2_dp)
-        wz = ca2*(-0.5_dp) + ca1*(0.8_dp)
-        if (x(2) > 0) w = w - csheet
-        v(1) = (r*wz + nn*nn*a(1)/r)/r
-        v(2) = (0.0_dp, 0.0_dp)
-        v(3) = (-(w + r*wr) + nn*nn*a(3)/r)/r
-    end subroutine piecewise_j
-
-    subroutine load(cell, edge, tau, g)
-        !! Sheet: G = -R c on Z = 0 (oriented along +R, left = upper);
-        !! boundary: G_b = R rot A of the cell's side.
-        integer, intent(in) :: cell, edge
-        real(dp), intent(in) :: tau
-        complex(dp), intent(out) :: g
-        real(dp) :: p(2, 3), x(2)
-        complex(dp) :: w
-
-        p = mm%topology%vertices(:, mm%topology%triangles(1:3, cell))
-        x = (1.0_dp - tau)*p(:, edge) + tau*p(:, mod(edge, 3) + 1)
-        if (abs(p(2, edge)) < 1.0e-12_dp .and. &
-            abs(p(2, mod(edge, 3) + 1)) < 1.0e-12_dp) then
-            g = -sign_g*x(1)*csheet
-        else
-            w = rot_a(x)
-            if (upper(cell)) w = w - csheet
-            g = boundary_scale*x(1)*w
-        end if
-    end subroutine load
 
 end program test_equilibrated_hcurl_meridian_sheet

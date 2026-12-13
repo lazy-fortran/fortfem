@@ -1,3 +1,70 @@
+module lab_unstructured_mesh_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp), parameter :: delta = 2.e-3_dp
+
+contains
+
+    function level(x) result(value)
+        real(dp), intent(in) :: x(2)
+        real(dp) :: value, r
+        r = norm2(x)
+        value = -(r - 0.5_dp)**2 + delta*(x(1)**4 - 6*x(1)**2*x(2)**2 + x(2)**4)/r**4
+    end function
+
+    subroutine torus(xi, x)
+        ! Quad x phi: poloidal plane at major radius 3, toroidal angle 2 pi s.
+        real(dp), intent(in) :: xi(:)
+        real(dp), intent(out) :: x(:)
+        x(1) = (3 + xi(1))*cos(2*pi*xi(3))
+        x(2) = (3 + xi(1))*sin(2*pi*xi(3))
+        x(3) = xi(2)
+    end subroutine
+
+    function laplacian(x) result(value)
+        real(dp), intent(in) :: x(:)
+        real(dp) :: value
+        value = -(4 - 2 + merge(6.0_dp, 0.0_dp, size(x) == 3)) + 0*x(1)
+    end function
+
+    subroutine gradient(x, f)
+        ! T = 2x^2 + 3xy - y^2 (+ 3 z^2): grad T.
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: f(:)
+        f(1) = 4*x(1) + 3*x(2)
+        f(2) = 3*x(1) - 2*x(2)
+        if (size(x) == 3) f(3) = 6*x(3)
+    end subroutine
+
+    subroutine coefficient(x, k, c)
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: k(:, :), c
+        integer :: i
+        k = 0
+        do i = 1, size(x)
+            k(i, i) = 1 + 0.1_dp*x(i)**2
+        end do
+        k(1, 2) = 0.17_dp
+        k(2, 1) = 0.17_dp
+        c = 0.3_dp
+    end subroutine
+
+    subroutine identity(x, k, c)
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: k(:, :), c
+        integer :: i
+        k = 0
+        do i = 1, size(x)
+            k(i, i) = 1
+        end do
+        c = 0
+    end subroutine
+
+end module lab_unstructured_mesh_callbacks
+
 program test_lab_unstructured_mesh
     ! Curved unstructured quad/hex input (Gmsh MSH 4.1 fixtures, island-chain
     ! generator, quad x phi extrusion) on the matrix-free gather-map operator.
@@ -14,8 +81,8 @@ program test_lab_unstructured_mesh
     use fortfem_island_quad_mesh, only: island_chain_t, island_mesh_counts_t, &
                                         island_chain_quad_mesh
     use fortfem_element_to_csr, only: csr_matrix_t
+    use lab_unstructured_mesh_callbacks, only: coefficient, gradient, identity, laplacian, level, torus, delta, pi
     implicit none
-    real(dp), parameter :: pi = acos(-1.0_dp), delta = 2.e-3_dp
     character(len=*), parameter :: data = 'test/data/gmsh/'
     type(tensor_mesh_t) :: mesh, other
     type(tensor_mesh_quality_t) :: quality
@@ -117,21 +184,7 @@ program test_lab_unstructured_mesh
     call check_flux_load()
     print '(a)', 'unstructured mesh tests passed'
 contains
-    function level(x) result(value)
-        real(dp), intent(in) :: x(2)
-        real(dp) :: value, r
-        r = norm2(x)
-        value = -(r - 0.5_dp)**2 + delta*(x(1)**4 - 6*x(1)**2*x(2)**2 + x(2)**4)/r**4
-    end function
 
-    subroutine torus(xi, x)
-        ! Quad x phi: poloidal plane at major radius 3, toroidal angle 2 pi s.
-        real(dp), intent(in) :: xi(:)
-        real(dp), intent(out) :: x(:)
-        x(1) = (3 + xi(1))*cos(2*pi*xi(3))
-        x(2) = (3 + xi(1))*sin(2*pi*xi(3))
-        x(3) = xi(2)
-    end subroutine
 
     subroutine check_mesh(mesh, name, measure, periodic)
         type(tensor_mesh_t), intent(in) :: mesh
@@ -294,42 +347,7 @@ contains
         end do
     end subroutine
 
-    function laplacian(x) result(value)
-        real(dp), intent(in) :: x(:)
-        real(dp) :: value
-        value = -(4 - 2 + merge(6.0_dp, 0.0_dp, size(x) == 3)) + 0*x(1)
-    end function
 
-    subroutine gradient(x, f)
-        ! T = 2x^2 + 3xy - y^2 (+ 3 z^2): grad T.
-        real(dp), intent(in) :: x(:)
-        real(dp), intent(out) :: f(:)
-        f(1) = 4*x(1) + 3*x(2)
-        f(2) = 3*x(1) - 2*x(2)
-        if (size(x) == 3) f(3) = 6*x(3)
-    end subroutine
 
-    subroutine coefficient(x, k, c)
-        real(dp), intent(in) :: x(:)
-        real(dp), intent(out) :: k(:, :), c
-        integer :: i
-        k = 0
-        do i = 1, size(x)
-            k(i, i) = 1 + 0.1_dp*x(i)**2
-        end do
-        k(1, 2) = 0.17_dp
-        k(2, 1) = 0.17_dp
-        c = 0.3_dp
-    end subroutine
 
-    subroutine identity(x, k, c)
-        real(dp), intent(in) :: x(:)
-        real(dp), intent(out) :: k(:, :), c
-        integer :: i
-        k = 0
-        do i = 1, size(x)
-            k(i, i) = 1
-        end do
-        c = 0
-    end subroutine
 end program

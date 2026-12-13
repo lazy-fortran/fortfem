@@ -1,9 +1,43 @@
+module lab_tensor_setup_threads_compare
+    ! Specific ranks instead of SELECT RANK, which nvfortran 26.3 cannot parse.
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    private
+    public :: same
+
+    interface same
+        module procedure same_2, same_3, same_4
+    end interface same
+
+contains
+
+    logical function same_2(a, b) result(equal)
+        real(dp), intent(in) :: a(:, :), b(:, :)
+        equal = all(shape(a) == shape(b))
+        if (equal) equal = all(a == b)
+    end function same_2
+
+    logical function same_3(a, b) result(equal)
+        real(dp), intent(in) :: a(:, :, :), b(:, :, :)
+        equal = all(shape(a) == shape(b))
+        if (equal) equal = all(a == b)
+    end function same_3
+
+    logical function same_4(a, b) result(equal)
+        real(dp), intent(in) :: a(:, :, :, :), b(:, :, :, :)
+        equal = all(shape(a) == shape(b))
+        if (equal) equal = all(a == b)
+    end function same_4
+
+end module lab_tensor_setup_threads_compare
+
 program test_lab_tensor_setup_threads
     ! The threaded operator setup must reproduce the serial one: the geometry,
     ! coefficient and metric arrays bitwise (no reductions), the assembled matrix
     ! to roundoff, for every thread count, on curved 2D and 3D meshes.
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use omp_lib, only: omp_set_num_threads
+    use lab_tensor_setup_threads_compare, only: same
     use fortfem_element_to_csr, only: csr_matrix_t
     use fortfem_tensor_mesh, only: tensor_mesh_t, ogrid_tensor_mesh
     use fortfem_tensor_operator, only: tensor_operator_t, build_tensor_operator, &
@@ -60,26 +94,6 @@ program test_lab_tensor_setup_threads
     end do
     print *, 'tensor setup threads: PASS'
 contains
-    logical function same(a, b)
-        real(dp), intent(in) :: a(..), b(..)
-        select rank (a)
-        rank (2)
-            select rank (b)
-            rank (2)
-                same = all(shape(a) == shape(b)) .and. all(a == b)
-            end select
-        rank (3)
-            select rank (b)
-            rank (3)
-                same = all(shape(a) == shape(b)) .and. all(a == b)
-            end select
-        rank (4)
-            select rank (b)
-            rank (4)
-                same = all(shape(a) == shape(b)) .and. all(a == b)
-            end select
-        end select
-    end function
 
     subroutine coefficient(x, k, c)
         ! Thread-safe: reads only its arguments and failure_mode.

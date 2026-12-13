@@ -94,6 +94,10 @@ contains
         integer, allocatable :: colour(:), fill(:)
         integer :: ng(3), mq, e, i, q, d, ws, nitem, bad, badcode
         logical :: threaded
+        real(dp), allocatable :: t1(:), t2(:), values(:)
+        integer :: ce_(3), comp_, dir_, e_, item_
+        real(dp) :: g_(3, 3), m_, det_, kmat_(3, 3), c_
+        integer :: ep_, point_, i_, j_, l_, code_
         status = 1
         if (mesh%dim < 2 .or. mesh%dim > 3) return
         op%mesh = mesh
@@ -161,107 +165,99 @@ contains
         ! contraction (item 1..dim: jacobian column dir of component comp, item
         ! offset: the physical point); every output slice has one writer and
         ! there is no reduction, so the result is bitwise the serial one.
-        !$omp parallel default(shared) if(threaded)
-        block
-            real(dp), allocatable :: t1(:), t2(:), values(:)
-            integer :: ce_(3), comp_, dir_, e_, item_
-            allocate (t1(ws), t2(ws), values(mq))
-            !$omp do collapse(2) schedule(static)
-            do e_ = 1, mesh%nelem
-                do item_ = 1, nitem
-                    ce_ = op%cell(:, e_)
-                    comp_ = (item_ - 1)/(mesh%dim + 1) + 1
-                    dir_ = modulo(item_ - 1, mesh%dim + 1)
-                    select case (dir_)
-                    case (0)
-                        call tensor_contract(ng, op%no, gb(ce_(1), 1)%a, &
-                                             gb(ce_(2), 2)%a, gb(ce_(3), 3)%a, &
-                                             mesh%geometry(comp_, :, e_), values, &
-                                             t1, t2)
-                        op%points(comp_, :, e_) = values
-                    case (1)
-                        call tensor_contract(ng, op%no, gd(ce_(1), 1)%a, &
-                                             gb(ce_(2), 2)%a, gb(ce_(3), 3)%a, &
-                                             mesh%geometry(comp_, :, e_), values, &
-                                             t1, t2)
-                        op%jac(comp_, dir_, :, e_) = values
-                    case (2)
-                        call tensor_contract(ng, op%no, gb(ce_(1), 1)%a, &
-                                             gd(ce_(2), 2)%a, gb(ce_(3), 3)%a, &
-                                             mesh%geometry(comp_, :, e_), values, &
-                                             t1, t2)
-                        op%jac(comp_, dir_, :, e_) = values
-                    case default
-                        call tensor_contract(ng, op%no, gb(ce_(1), 1)%a, &
-                                             gb(ce_(2), 2)%a, gd(ce_(3), 3)%a, &
-                                             mesh%geometry(comp_, :, e_), values, &
-                                             t1, t2)
-                        op%jac(comp_, dir_, :, e_) = values
-                    end select
-                end do
+        !$omp parallel default(shared) if(threaded) private(t1,t2,values,ce_,comp_,dir_,e_,item_)
+        allocate (t1(ws), t2(ws), values(mq))
+        !$omp do collapse(2) schedule(static)
+        do e_ = 1, mesh%nelem
+            do item_ = 1, nitem
+                ce_ = op%cell(:, e_)
+                comp_ = (item_ - 1)/(mesh%dim + 1) + 1
+                dir_ = modulo(item_ - 1, mesh%dim + 1)
+                select case (dir_)
+                case (0)
+                    call tensor_contract(ng, op%no, gb(ce_(1), 1)%a, &
+                                         gb(ce_(2), 2)%a, gb(ce_(3), 3)%a, &
+                                         mesh%geometry(comp_, :, e_), values, &
+                                         t1, t2)
+                    op%points(comp_, :, e_) = values
+                case (1)
+                    call tensor_contract(ng, op%no, gd(ce_(1), 1)%a, &
+                                         gb(ce_(2), 2)%a, gb(ce_(3), 3)%a, &
+                                         mesh%geometry(comp_, :, e_), values, &
+                                         t1, t2)
+                    op%jac(comp_, dir_, :, e_) = values
+                case (2)
+                    call tensor_contract(ng, op%no, gb(ce_(1), 1)%a, &
+                                         gd(ce_(2), 2)%a, gb(ce_(3), 3)%a, &
+                                         mesh%geometry(comp_, :, e_), values, &
+                                         t1, t2)
+                    op%jac(comp_, dir_, :, e_) = values
+                case default
+                    call tensor_contract(ng, op%no, gb(ce_(1), 1)%a, &
+                                         gb(ce_(2), 2)%a, gd(ce_(3), 3)%a, &
+                                         mesh%geometry(comp_, :, e_), values, &
+                                         t1, t2)
+                    op%jac(comp_, dir_, :, e_) = values
+                end select
             end do
-            !$omp end do
-        end block
+        end do
+        !$omp end do
         !$omp end parallel
         ! Phase 2: coefficient callback, validation, metric. The callback is
         ! invoked concurrently from several threads unless parallel=.false.
         ! A failure keeps the lowest (element, point) index, which is the one
         ! the serial loop would have stopped at.
         bad = huge(bad); badcode = 0
-        !$omp parallel default(shared) if(threaded)
-        block
-            real(dp) :: g_(3, 3), m_, det_, kmat_(3, 3), c_
-            integer :: e_, point_, i_, j_, l_, code_
-            !$omp do collapse(2) schedule(static)
-            do e_ = 1, mesh%nelem
-                do point_ = 1, mq
-                    i_ = modulo(point_ - 1, op%no(1)) + 1
-                    j_ = modulo((point_ - 1)/op%no(1), op%no(2)) + 1
-                    l_ = (point_ - 1)/(op%no(1)*op%no(2)) + 1
-                    op%weight(point_, e_) = op%line(1)%wq(i_, op%cell(1, e_))* &
-                                            op%line(2)%wq(j_, op%cell(2, e_))* &
-                                            op%line(3)%wq(l_, op%cell(3, e_))
-                    kmat_ = 0
-                    kmat_(3, 3) = 1
-                    call coefficient(op%points(:, point_, e_), &
-                                     kmat_(1:mesh%dim, 1:mesh%dim), c_)
-                    code_ = 1
-                    if (all(ieee_is_finite(kmat_)) .and. ieee_is_finite(c_)) then
-                        if (c_ >= 0) then
-                            if (maxval(abs(kmat_ - transpose(kmat_))) <= &
-                                1.e-13_dp*maxval(abs(kmat_)) .and. kmat_(1, 1) > 0) then
-                                if (kmat_(1, 1)*kmat_(2, 2) - kmat_(1, 2)**2 > 0 &
-                                    .and. determinant_at(kmat_) > 0) code_ = 0
-                            end if
+        !$omp parallel default(shared) if(threaded) private(g_,m_,det_,kmat_,c_,ep_,point_,i_,j_,l_,code_)
+        !$omp do collapse(2) schedule(static)
+        do ep_ = 1, mesh%nelem
+            do point_ = 1, mq
+                i_ = modulo(point_ - 1, op%no(1)) + 1
+                j_ = modulo((point_ - 1)/op%no(1), op%no(2)) + 1
+                l_ = (point_ - 1)/(op%no(1)*op%no(2)) + 1
+                op%weight(point_, ep_) = op%line(1)%wq(i_, op%cell(1, ep_))* &
+                                        op%line(2)%wq(j_, op%cell(2, ep_))* &
+                                        op%line(3)%wq(l_, op%cell(3, ep_))
+                kmat_ = 0
+                kmat_(3, 3) = 1
+                call coefficient(op%points(:, point_, ep_), &
+                                 kmat_(1:mesh%dim, 1:mesh%dim), c_)
+                code_ = 1
+                if (all(ieee_is_finite(kmat_)) .and. ieee_is_finite(c_)) then
+                    if (c_ >= 0) then
+                        if (maxval(abs(kmat_ - transpose(kmat_))) <= &
+                            1.e-13_dp*maxval(abs(kmat_)) .and. kmat_(1, 1) > 0) then
+                            if (kmat_(1, 1)*kmat_(2, 2) - kmat_(1, 2)**2 > 0 &
+                                .and. determinant_at(kmat_) > 0) code_ = 0
                         end if
                     end if
-                    if (code_ == 0) then
-                        op%coef(:, :, point_, e_) = kmat_
-                        op%reaction(point_, e_) = c_
-                        call metric_at(op%jac(:, :, point_, e_), kmat_, &
-                                       op%weight(point_, e_), c_, g_, m_, det_)
-                        if (.not. ieee_is_finite(det_) .or. det_ <= 0) then
-                            code_ = 2
-                        else
-                            op%volume(point_, e_) = op%weight(point_, e_)*det_
-                            if (op%precompute) then
-                                op%metric(:, :, point_, e_) = g_
-                                op%mass(point_, e_) = m_
-                            end if
+                end if
+                if (code_ == 0) then
+                    op%coef(:, :, point_, ep_) = kmat_
+                    op%reaction(point_, ep_) = c_
+                    call metric_at(op%jac(:, :, point_, ep_), kmat_, &
+                                   op%weight(point_, ep_), c_, g_, m_, det_)
+                    if (.not. ieee_is_finite(det_) .or. det_ <= 0) then
+                        code_ = 2
+                    else
+                        op%volume(point_, ep_) = op%weight(point_, ep_)*det_
+                        if (op%precompute) then
+                            op%metric(:, :, point_, ep_) = g_
+                            op%mass(point_, ep_) = m_
                         end if
                     end if
-                    if (code_ /= 0) then
-                        !$omp critical (fortfem_tensor_build_fail)
-                        if ((e_ - 1)*mq + point_ < bad) then
-                            bad = (e_ - 1)*mq + point_
-                            badcode = code_
-                        end if
-                        !$omp end critical (fortfem_tensor_build_fail)
+                end if
+                if (code_ /= 0) then
+                    !$omp critical (fortfem_tensor_build_fail)
+                    if ((ep_ - 1)*mq + point_ < bad) then
+                        bad = (ep_ - 1)*mq + point_
+                        badcode = code_
                     end if
-                end do
+                    !$omp end critical (fortfem_tensor_build_fail)
+                end if
             end do
-            !$omp end do
-        end block
+        end do
+        !$omp end do
         !$omp end parallel
         if (badcode /= 0) then
             status = badcode
@@ -352,58 +348,56 @@ contains
         logical, intent(in), optional :: eliminate
         logical :: mask
         integer :: nl, mq, ws, colour, ce, e, a, dir, q, dim
+        real(dp), allocatable :: u(:), v(:), tmp(:), grad(:, :), flux(:, :), &
+            t1(:), t2(:)
+        real(dp) :: g(3, 3), mass, det
         mask = .true.
         if (present(eliminate)) mask = eliminate
         dim = op%mesh%dim
         nl = product(op%ni); mq = product(op%no)
         ws = maxval([op%ni, op%no])**3
         y = 0
-        !$omp parallel default(shared) private(colour,ce,e,a,dir,q)
-        block
-            real(dp), allocatable :: u(:), v(:), tmp(:), grad(:, :), flux(:, :), &
-                                     t1(:), t2(:)
-            real(dp) :: g(3, 3), mass, det
-            allocate (u(nl), v(nl), tmp(max(nl, mq)), grad(mq, 4), flux(mq, 4), &
-                      t1(ws), t2(ws))
-            do colour = 1, op%ncolours
-                !$omp do schedule(static)
-                do ce = op%colour_ptr(colour), op%colour_ptr(colour + 1) - 1
-                    e = op%colour_cells(ce)
-                    do a = 1, nl
-                        u(a) = x(op%mesh%dof(a, e))
-                        if (mask) then
-                            if (op%mesh%boundary(op%mesh%dof(a, e))) u(a) = 0
-                        end if
-                    end do
-                    do dir = 1, dim + 1
-                        call cell_values(op, op%cell(:, e), modulo(dir, dim + 1), u, &
-                                         grad(:, dir), t1, t2)
-                    end do
-                    do q = 1, mq
-                        if (op%precompute) then
-                            g = op%metric(:, :, q, e); mass = op%mass(q, e)
-                        else
-                            call metric_at(op%jac(:, :, q, e), op%coef(:, :, q, e), &
-                                       op%weight(q, e), op%reaction(q, e), g, mass, det)
-                        end if
-                        do dir = 1, dim
-                            flux(q, dir) = dot_product(g(dir, 1:dim), grad(q, 1:dim))
-                        end do
-                        flux(q, dim + 1) = mass*grad(q, dim + 1)
-                    end do
-                    v = 0
-                    do dir = 1, dim + 1
-                        call cell_tests(op, op%cell(:, e), modulo(dir, dim + 1), &
-                                        flux(:, dir), tmp, t1, t2)
-                        v = v + tmp(1:nl)
-                    end do
-                    do a = 1, nl
-                        y(op%mesh%dof(a, e)) = y(op%mesh%dof(a, e)) + v(a)
-                    end do
+        !$omp parallel default(shared) private(colour,ce,e,a,dir,q) private(u,v,tmp,grad,flux,t1,t2,g,mass,det)
+        allocate (u(nl), v(nl), tmp(max(nl, mq)), grad(mq, 4), flux(mq, 4), &
+                  t1(ws), t2(ws))
+        do colour = 1, op%ncolours
+            !$omp do schedule(static)
+            do ce = op%colour_ptr(colour), op%colour_ptr(colour + 1) - 1
+                e = op%colour_cells(ce)
+                do a = 1, nl
+                    u(a) = x(op%mesh%dof(a, e))
+                    if (mask) then
+                        if (op%mesh%boundary(op%mesh%dof(a, e))) u(a) = 0
+                    end if
                 end do
-                !$omp end do
+                do dir = 1, dim + 1
+                    call cell_values(op, op%cell(:, e), modulo(dir, dim + 1), u, &
+                                     grad(:, dir), t1, t2)
+                end do
+                do q = 1, mq
+                    if (op%precompute) then
+                        g = op%metric(:, :, q, e); mass = op%mass(q, e)
+                    else
+                        call metric_at(op%jac(:, :, q, e), op%coef(:, :, q, e), &
+                                   op%weight(q, e), op%reaction(q, e), g, mass, det)
+                    end if
+                    do dir = 1, dim
+                        flux(q, dir) = dot_product(g(dir, 1:dim), grad(q, 1:dim))
+                    end do
+                    flux(q, dim + 1) = mass*grad(q, dim + 1)
+                end do
+                v = 0
+                do dir = 1, dim + 1
+                    call cell_tests(op, op%cell(:, e), modulo(dir, dim + 1), &
+                                    flux(:, dir), tmp, t1, t2)
+                    v = v + tmp(1:nl)
+                end do
+                do a = 1, nl
+                    y(op%mesh%dof(a, e)) = y(op%mesh%dof(a, e)) + v(a)
+                end do
             end do
-        end block
+            !$omp end do
+        end do
         !$omp end parallel
         if (mask) then
             where (op%mesh%boundary) y = x
@@ -427,77 +421,76 @@ contains
         real(dp), allocatable :: blocks(:, :, :)
         integer :: i, j, k, nl, mq, nd
         logical :: threaded
+        real(dp), allocatable :: basis(:, :), gradient(:, :, :), flux(:, :, :), &
+            scaled(:, :), element(:, :)
+        real(dp) :: g(3, 3), mass, det, val
+        integer :: a, b, q, e, i_, l, dir, ia(3), iq(3), c(3)
         nl = product(op%ni); mq = product(op%no); nd = op%mesh%dim
         threaded = .true.
         if (present(parallel)) threaded = parallel
         call csr_build_pattern(op%mesh%ndof, op%mesh%dof, .false., matrix, &
                                with_slots=.true.)
         allocate (blocks(nl, nl, op%mesh%nelem))
-        !$omp parallel default(shared) if(threaded)
-        block
-            real(dp), allocatable :: basis(:, :), gradient(:, :, :), flux(:, :, :), &
-                                     scaled(:, :), element(:, :)
-            real(dp) :: g(3, 3), mass, det, val
-            integer :: a, b, q, e, i_, l, dir, ia(3), iq(3), c(3)
-            allocate (basis(mq, nl), gradient(mq, nl, nd), flux(mq, nl, nd), &
-                      scaled(mq, nl), element(nl, nl))
-            !$omp do schedule(dynamic)
-            do e = 1, op%mesh%nelem
-                c = op%cell(:, e)
-                ! Deliberately unfactored quadrature oracle, independent of MF
-                ! schedules.
-                do a = 1, nl
-                    ia = decode(a, op%ni)
-                    do q = 1, mq
-                        iq = decode(q, op%no)
-                        val = 1
-                        do dir = 1, 3
-                            val = val*op%line(dir)%b(iq(dir), ia(dir), c(dir))
-                        end do
-                        basis(q, a) = val
-                        do dir = 1, nd
-                            val = 1
-                            do l = 1, 3
-                                if (l == dir) then
-                                    val = val*op%line(l)%d(iq(l), ia(l), c(l))
-                                else
-                                    val = val*op%line(l)%b(iq(l), ia(l), c(l))
-                                end if
-                            end do
-                            gradient(q, a, dir) = val
-                        end do
-                    end do
-                end do
-                ! Weighted basis and metric fluxes per quadrature point, then dense
-                ! B^T (m B) + sum_i D_i^T (sum_j g_ij D_j) over the full tensor basis.
+        !$omp parallel default(shared) if(threaded) &
+        !$omp private(basis,gradient,flux,scaled,element,g,mass,det,val,a,b,q,e,i_,l,dir,ia,iq,c)
+        allocate (basis(mq, nl), gradient(mq, nl, nd), flux(mq, nl, nd), &
+                  scaled(mq, nl), element(nl, nl))
+        !$omp do schedule(dynamic)
+        do e = 1, op%mesh%nelem
+            c = op%cell(:, e)
+            ! Deliberately unfactored quadrature oracle, independent of MF
+            ! schedules.
+            do a = 1, nl
+                ia = decode(a, op%ni)
                 do q = 1, mq
-                    call metric_at(op%jac(:, :, q, e), op%coef(:, :, q, e), &
-                                   op%weight(q, e), op%reaction(q, e), g, mass, det)
-                    scaled(q, :) = mass*basis(q, :)
-                    do i_ = 1, nd
-                        flux(q, :, i_) = 0
-                        do dir = 1, nd
-                            flux(q, :, i_) = flux(q, :, i_) + &
-                                             g(i_, dir)*gradient(q, :, dir)
+                    iq = decode(q, op%no)
+                    val = 1
+                    do dir = 1, 3
+                        val = val*op%line(dir)%b(iq(dir), ia(dir), c(dir))
+                    end do
+                    basis(q, a) = val
+                    do dir = 1, nd
+                        val = 1
+                        do l = 1, 3
+                            if (l == dir) then
+                                val = val*op%line(l)%d(iq(l), ia(l), c(l))
+                            else
+                                val = val*op%line(l)%b(iq(l), ia(l), c(l))
+                            end if
                         end do
+                        gradient(q, a, dir) = val
                     end do
                 end do
-                element = matmul(transpose(basis), scaled)
-                do i_ = 1, nd
-                    element = element + &
-                              matmul(transpose(gradient(:, :, i_)), flux(:, :, i_))
-                end do
-                ! FortSparse requires canonical, exactly symmetric CSC input.
-                ! Compute each symmetric bilinear-form entry once, then mirror it.
-                do b = 1, nl
-                    do a = 1, b - 1
-                        element(b, a) = element(a, b)
-                    end do
-                end do
-                blocks(:, :, e) = element
             end do
-            !$omp end do
-        end block
+            ! Weighted basis and metric fluxes per quadrature point, then dense
+            ! B^T (m B) + sum_i D_i^T (sum_j g_ij D_j) over the full tensor basis.
+            do q = 1, mq
+                call metric_at(op%jac(:, :, q, e), op%coef(:, :, q, e), &
+                               op%weight(q, e), op%reaction(q, e), g, mass, det)
+                scaled(q, :) = mass*basis(q, :)
+                do i_ = 1, nd
+                    flux(q, :, i_) = 0
+                    do dir = 1, nd
+                        flux(q, :, i_) = flux(q, :, i_) + &
+                                         g(i_, dir)*gradient(q, :, dir)
+                    end do
+                end do
+            end do
+            element = matmul(transpose(basis), scaled)
+            do i_ = 1, nd
+                element = element + &
+                          matmul(transpose(gradient(:, :, i_)), flux(:, :, i_))
+            end do
+            ! FortSparse requires canonical, exactly symmetric CSC input.
+            ! Compute each symmetric bilinear-form entry once, then mirror it.
+            do b = 1, nl
+                do a = 1, b - 1
+                    element(b, a) = element(a, b)
+                end do
+            end do
+            blocks(:, :, e) = element
+        end do
+        !$omp end do
         !$omp end parallel
         call csr_assemble_blocks(matrix, op%mesh%dof, blocks)
         if (present(eliminate)) then
@@ -518,60 +511,58 @@ contains
         type(tensor_operator_t), intent(in) :: op
         real(dp), allocatable, intent(out) :: diagonal(:)
         integer :: nl, mq, ws, colour, ce, e, a, r, s, d, q, dim
+        real(dp), allocatable :: t1(:), t2(:), local(:), term(:), values(:)
+        type(line_matrix_t) :: table(3)
+        real(dp) :: g(3, 3), mass, det
+        integer :: c(3)
         dim = op%mesh%dim
         nl = product(op%ni); mq = product(op%no); ws = maxval([op%ni, op%no])**3
         allocate (diagonal(op%mesh%ndof))
         diagonal = 0
-        !$omp parallel default(shared) private(colour,ce,e,a,r,s,d,q)
-        block
-            real(dp), allocatable :: t1(:), t2(:), local(:), term(:), values(:)
-            type(line_matrix_t) :: table(3)
-            real(dp) :: g(3, 3), mass, det
-            integer :: c(3)
-            allocate (t1(ws), t2(ws), local(nl), term(nl), values(mq))
-            do colour = 1, op%ncolours
-                !$omp do schedule(static)
-                do ce = op%colour_ptr(colour), op%colour_ptr(colour + 1) - 1
-                    e = op%colour_cells(ce)
-                    c = op%cell(:, e)
-                    local = 0
-                    do r = 1, dim + 1
-                        do s = 1, dim + 1
-                            if (max(r, s) == dim + 1 .and. r /= s) cycle
-                            do d = 1, 3
-                                associate (b => op%line(d)%b(:, :, c(d)), &
-                                           dd => op%line(d)%d(:, :, c(d)))
-                                    if (r == d .and. s == d .and. d <= dim) then
-                                        table(d)%a = transpose(dd**2)
-                                    else if ((r == d .or. s == d) .and. d <= dim) then
-                                        table(d)%a = transpose(b*dd)
-                                    else
-                                        table(d)%a = transpose(b**2)
-                                    end if
-                                end associate
-                            end do
-                            do q = 1, mq
-                               call metric_at(op%jac(:, :, q, e), op%coef(:, :, q, e), &
-                                       op%weight(q, e), op%reaction(q, e), g, mass, det)
-                                if (r == dim + 1) then
-                                    values(q) = mass
+        !$omp parallel default(shared) private(colour,ce,e,a,r,s,d,q) private(t1,t2,local,term,values,table,g,mass,det,c)
+        allocate (t1(ws), t2(ws), local(nl), term(nl), values(mq))
+        do colour = 1, op%ncolours
+            !$omp do schedule(static)
+            do ce = op%colour_ptr(colour), op%colour_ptr(colour + 1) - 1
+                e = op%colour_cells(ce)
+                c = op%cell(:, e)
+                local = 0
+                do r = 1, dim + 1
+                    do s = 1, dim + 1
+                        if (max(r, s) == dim + 1 .and. r /= s) cycle
+                        do d = 1, 3
+                            associate (b => op%line(d)%b(:, :, c(d)), &
+                                       dd => op%line(d)%d(:, :, c(d)))
+                                if (r == d .and. s == d .and. d <= dim) then
+                                    table(d)%a = transpose(dd**2)
+                                else if ((r == d .or. s == d) .and. d <= dim) then
+                                    table(d)%a = transpose(b*dd)
                                 else
-                                    values(q) = g(r, s)
+                                    table(d)%a = transpose(b**2)
                                 end if
-                            end do
-                            call tensor_contract(op%no, op%ni, table(1)%a, table(2)%a, &
-                                                 table(3)%a, values, term, t1, t2)
-                            local = local + term
+                            end associate
                         end do
-                    end do
-                    do a = 1, nl
-                        diagonal(op%mesh%dof(a, e)) = &
-                            diagonal(op%mesh%dof(a, e)) + local(a)
+                        do q = 1, mq
+                            call metric_at(op%jac(:, :, q, e), op%coef(:, :, q, e), &
+                                    op%weight(q, e), op%reaction(q, e), g, mass, det)
+                            if (r == dim + 1) then
+                                values(q) = mass
+                            else
+                                values(q) = g(r, s)
+                            end if
+                        end do
+                        call tensor_contract(op%no, op%ni, table(1)%a, table(2)%a, &
+                                             table(3)%a, values, term, t1, t2)
+                        local = local + term
                     end do
                 end do
-                !$omp end do
+                do a = 1, nl
+                    diagonal(op%mesh%dof(a, e)) = &
+                        diagonal(op%mesh%dof(a, e)) + local(a)
+                end do
             end do
-        end block
+            !$omp end do
+        end do
         !$omp end parallel
         where (op%mesh%boundary) diagonal = 1
     end subroutine
@@ -626,46 +617,44 @@ contains
         procedure(vector_function) :: flux
         real(dp), allocatable, intent(out) :: rhs(:)
         integer :: e, ce, colour, nl, mq, ws, dim
+        real(dp), allocatable :: values(:, :), local(:), tmp(:), t1(:), t2(:)
+        real(dp) :: g(3, 3), mass, det, f(3), eye(3, 3), jtf(3)
+        integer :: q, a, dir
         dim = op%mesh%dim
         nl = product(op%ni); mq = product(op%no)
         ws = maxval([op%ni, op%no])**3
         allocate (rhs(op%mesh%ndof))
         rhs = 0
-        !$omp parallel default(shared) private(colour,ce,e)
-        block
-            real(dp), allocatable :: values(:, :), local(:), tmp(:), t1(:), t2(:)
-            real(dp) :: g(3, 3), mass, det, f(3), eye(3, 3), jtf(3)
-            integer :: q, a, dir
-            allocate (values(mq, 3), local(nl), tmp(max(nl, mq)), t1(ws), t2(ws))
-            eye = 0
-            do a = 1, 3
-                eye(a, a) = 1
-            end do
-            do colour = 1, op%ncolours
-                !$omp do schedule(static)
-                do ce = op%colour_ptr(colour), op%colour_ptr(colour + 1) - 1
-                    e = op%colour_cells(ce)
-                    do q = 1, mq
-                        f = 0
-                        call flux(op%points(:, q, e), f(1:dim))
-                        call metric_at(op%jac(:, :, q, e), eye, op%weight(q, e), &
-                                       0.0_dp, g, mass, det)
-                        jtf = matmul(transpose(op%jac(:, :, q, e)), f)
-                        values(q, :) = matmul(g, jtf)
-                    end do
-                    local = 0
-                    do dir = 1, dim
-                        call cell_tests(op, op%cell(:, e), dir, values(:, dir), &
-                                        tmp, t1, t2)
-                        local = local + tmp(1:nl)
-                    end do
-                    do a = 1, nl
-                        rhs(op%mesh%dof(a, e)) = rhs(op%mesh%dof(a, e)) + local(a)
-                    end do
+        !$omp parallel default(shared) private(colour,ce,e) private(values,local,tmp,t1,t2,g,mass,det,f,eye,jtf,q,a,dir)
+        allocate (values(mq, 3), local(nl), tmp(max(nl, mq)), t1(ws), t2(ws))
+        eye = 0
+        do a = 1, 3
+            eye(a, a) = 1
+        end do
+        do colour = 1, op%ncolours
+            !$omp do schedule(static)
+            do ce = op%colour_ptr(colour), op%colour_ptr(colour + 1) - 1
+                e = op%colour_cells(ce)
+                do q = 1, mq
+                    f = 0
+                    call flux(op%points(:, q, e), f(1:dim))
+                    call metric_at(op%jac(:, :, q, e), eye, op%weight(q, e), &
+                                   0.0_dp, g, mass, det)
+                    jtf = matmul(transpose(op%jac(:, :, q, e)), f)
+                    values(q, :) = matmul(g, jtf)
                 end do
-                !$omp end do
+                local = 0
+                do dir = 1, dim
+                    call cell_tests(op, op%cell(:, e), dir, values(:, dir), &
+                                    tmp, t1, t2)
+                    local = local + tmp(1:nl)
+                end do
+                do a = 1, nl
+                    rhs(op%mesh%dof(a, e)) = rhs(op%mesh%dof(a, e)) + local(a)
+                end do
             end do
-        end block
+            !$omp end do
+        end do
         !$omp end parallel
         where (op%mesh%boundary) rhs = 0
     end subroutine

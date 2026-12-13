@@ -60,7 +60,6 @@ contains
         logical, intent(in) :: ideal_shielding
         integer, intent(out) :: status
 
-        metadata = linear_response_cross_metadata_t()
         status = 1
         if (len_trim(normalization_label) < 1 .or. &
             len_trim(normalization_label) > len(metadata%normalization_label)) return

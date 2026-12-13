@@ -1,14 +1,50 @@
+module triangle_level_conditioning_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use fortfem_kinds, only: dp
+    use fortfem_triangle_level_quadrature
+    implicit none
+    real(dp) :: radius
+    real(dp) :: center(2)
+    integer :: mode
+
+contains
+
+    subroutine callback(point, values, status)
+        real(dp), intent(in) :: point(2)
+        real(dp), intent(out) :: values(:)
+        integer, intent(out) :: status
+        real(dp) :: indicator, distance
+        status = 0
+        indicator = 0
+        if (mode == 1) then
+            if (point(2) > .5_dp) indicator = 1
+            values = [indicator, max(point(2)**2 - .25_dp, 0._dp), &
+                point(2)*indicator, 1._dp]
+        else if (mode == 3) then
+            values = 1e300_dp
+        else
+            distance = sum((point - center)**2)
+            if (distance < radius**2) indicator = 1
+            values = [indicator, max(radius**2 - distance, 0._dp), &
+                point(2)*indicator, 1._dp]
+        end if
+    end subroutine callback
+
+end module triangle_level_conditioning_callbacks
+
 program test_triangle_level_conditioning
     use fortfem_kinds, only: dp
     use fortfem_triangle_level_quadrature
     use check, only: check_condition, check_summary
+    use triangle_level_conditioning_callbacks, only: callback, mode, center, radius
     implicit none
     type(triangle_level_workspace_t) :: workspace
     real(dp) :: coefficients(6), levels(1), integral(4), error(4), exact(4), replay(4)
-    real(dp) :: point_values(4), absolute(4), scale, gauge, radius, center(2), tolerance(4)
+    real(dp) :: point_values(4), absolute(4), scale, gauge, tolerance(4)
     real(dp), parameter :: pi = acos(-1._dp)
     real(dp), parameter :: scales(5) = [1e-20_dp, 1e-8_dp, 1._dp, 1e8_dp, 1e20_dp]
-    integer :: status, trial, point_id, mode, evaluations(7), panels(7), points(7)
+    integer :: status, trial, point_id, evaluations(7), panels(7), points(7)
     character(180) :: message
     call initialize_triangle_level_workspace(workspace, 4, 1, status)
     absolute = 1e-13_dp
@@ -59,26 +95,6 @@ program test_triangle_level_conditioning
         'Finite large callback and loose budgets do not overflow tolerance arithmetic')
     call check_summary('Quadratic-level triangle conditioning and empirical error estimates')
 contains
-    subroutine callback(point, values, status)
-        real(dp), intent(in) :: point(2)
-        real(dp), intent(out) :: values(:)
-        integer, intent(out) :: status
-        real(dp) :: indicator, distance
-        status = 0
-        indicator = 0
-        if (mode == 1) then
-            if (point(2) > .5_dp) indicator = 1
-            values = [indicator, max(point(2)**2 - .25_dp, 0._dp), &
-                point(2)*indicator, 1._dp]
-        else if (mode == 3) then
-            values = 1e300_dp
-        else
-            distance = sum((point - center)**2)
-            if (distance < radius**2) indicator = 1
-            values = [indicator, max(radius**2 - distance, 0._dp), &
-                point(2)*indicator, 1._dp]
-        end if
-    end subroutine callback
     subroutine qualify(label)
         character(*), intent(in) :: label
         call check_condition(status == 0, label)

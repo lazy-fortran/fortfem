@@ -51,7 +51,6 @@ contains
         real(dp) :: reference_squared, error_squared
         complex(dp) :: difference
 
-        report = boundary_operator_parity_t()
         status = 1
         if (size(reference, 1) < 1 .or. size(reference, 2) < 1) return
         if (size(candidates, 1) /= size(reference, 1) .or. &
