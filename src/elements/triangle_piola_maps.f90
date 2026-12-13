@@ -34,7 +34,7 @@ contains
         determinant = det2(jacobian)
         if (.not. valid_determinant(jacobian, determinant)) return
         do basis_dof = 1, size(reference_values, 2)
-            include "../generated/fortfem_triangle_covariant_primal.inc"
+            include "fortfem_triangle_covariant_primal.inc"
         end do
         status = 0
     end subroutine map_triangle_nedelec_covariant
@@ -61,7 +61,7 @@ contains
         determinant = det2(jacobian)
         if (.not. valid_determinant(jacobian, determinant)) return
         do basis_dof = 1, size(reference_values, 2)
-            include "../generated/fortfem_triangle_covariant_jvp.inc"
+            include "fortfem_triangle_covariant_jvp.inc"
         end do
         status = 0
     end subroutine map_triangle_nedelec_covariant_jvp
@@ -124,7 +124,7 @@ contains
         determinant = det2(jacobian)
         if (.not. valid_determinant(jacobian, determinant)) return
         do basis_dof = 1, size(reference_values, 2)
-            include "../generated/fortfem_triangle_contravariant_primal.inc"
+            include "fortfem_triangle_contravariant_primal.inc"
         end do
         status = 0
     end subroutine map_triangle_rt_contravariant
@@ -151,7 +151,7 @@ contains
         determinant = det2(jacobian)
         if (.not. valid_determinant(jacobian, determinant)) return
         do basis_dof = 1, size(reference_values, 2)
-            include "../generated/fortfem_triangle_contravariant_jvp.inc"
+            include "fortfem_triangle_contravariant_jvp.inc"
         end do
         status = 0
     end subroutine map_triangle_rt_contravariant_jvp

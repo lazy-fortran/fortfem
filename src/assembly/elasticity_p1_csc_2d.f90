@@ -190,7 +190,7 @@ contains
         call build_node_to_element(size(vertices, 2), triangles, element_ptr, &
             element_idx)
         !$omp parallel do default(none) &
-        !$omp shared(vertices_bar, element_ptr, element_idx, triangles, local_bar) &
+        !$omp shared(vertices, vertices_bar, element_ptr, element_idx, triangles, local_bar) &
         !$omp private(vertex, k, e, local) schedule(static)
         do vertex = 1, size(vertices, 2)
             do k = element_ptr(vertex), element_ptr(vertex + 1) - 1

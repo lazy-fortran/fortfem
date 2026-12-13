@@ -28,7 +28,7 @@ contains
         real(dp) :: relative(2)
 
         reference = 0.0_dp
-        include "../generated/fortfem_triangle_geometry.inc"
+        include "fortfem_triangle_geometry.inc"
         if (.not. valid_jacobian(jacobian)) then
             status = 1
             return
@@ -49,12 +49,12 @@ contains
         real(dp) :: relative(2), relative_dot(2)
 
         reference_dot = 0.0_dp
-        include "../generated/fortfem_triangle_geometry.inc"
+        include "fortfem_triangle_geometry.inc"
         if (.not. valid_jacobian(jacobian)) then
             status = 1
             return
         end if
-        include "../generated/fortfem_triangle_geometry_jvp.inc"
+        include "fortfem_triangle_geometry_jvp.inc"
         call generated_triangle_affine_jvp( &
             jacobian, relative, jacobian_dot, relative_dot, reference_dot)
         status = 0
@@ -72,14 +72,14 @@ contains
 
         vertices_bar = 0.0_dp
         point_bar = 0.0_dp
-        include "../generated/fortfem_triangle_geometry.inc"
+        include "fortfem_triangle_geometry.inc"
         if (.not. valid_jacobian(jacobian)) then
             status = 1
             return
         end if
         call generated_triangle_affine_vjp( &
             jacobian, relative, reference_bar, jacobian_bar, relative_bar)
-        include "../generated/fortfem_triangle_geometry_vjp.inc"
+        include "fortfem_triangle_geometry_vjp.inc"
         status = 0
     end subroutine invert_triangle_affine_map_vjp
 

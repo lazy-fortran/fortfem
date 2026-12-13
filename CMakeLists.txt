@@ -2,6 +2,10 @@ cmake_minimum_required(VERSION 3.22)
 
 project(fortfem VERSION 0.1.0 LANGUAGES C Fortran)
 
+# Generated kernels are INCLUDEd by bare name: flang -E continues INCLUDE lines
+# longer than 72 columns and cannot compile its own output (llvm/llvm-project#252014).
+include_directories(src/generated)
+
 # gfortran < 13 mis-optimizes an allocatable left-hand side of `x = matmul(...)`
 # at -O1 and above: the inlined matmul does not reallocate x and writes past
 # the heap block (minimal reproducer: gfortran 12.2 -O2, valgrind). Calling the
@@ -200,7 +204,7 @@ if(NOT TARGET fortnum)
     endif()
     FetchContent_Declare(fortnum
         GIT_REPOSITORY https://github.com/lazy-fortran/fortnum.git
-        GIT_TAG c07da15f18961f32b05b2d968852dcc5315a4472
+        GIT_TAG 587c4f8391c8fe91eea6e4d015c73d96d68b85be
         GIT_SHALLOW FALSE)
     FetchContent_MakeAvailable(fortnum)
 endif()
@@ -242,7 +246,7 @@ if(NOT TARGET fortsparse)
     endif()
     FetchContent_Declare(fortsparse
         GIT_REPOSITORY https://github.com/lazy-fortran/fortsparse.git
-        GIT_TAG c5d10efef50951d9adaf989d65cbf8974dd2668c
+        GIT_TAG d92730c56d77f587a45bd15681d8ace737df1578
         GIT_SHALLOW FALSE)
     FetchContent_MakeAvailable(fortsparse)
 endif()
@@ -344,9 +348,11 @@ target_link_libraries(fortfem_capi PRIVATE fortsparse)
 add_library(fortfem_tensor_solver STATIC src/discretisation/tensor_solver.f90)
 set_target_properties(fortfem_tensor_solver PROPERTIES
     Fortran_MODULE_DIRECTORY "${PROJECT_BINARY_DIR}/tensor_modules")
+# Public: tensor_solver's module file refers to fortfem_sparse_direct, and Flang
+# reads every module a module file refers to.
 target_include_directories(fortfem_tensor_solver PUBLIC
     $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/tensor_modules>
-    PRIVATE "${PROJECT_BINARY_DIR}/modules")
+    $<BUILD_INTERFACE:${PROJECT_BINARY_DIR}/modules>)
 target_link_libraries(fortfem_tensor_solver PUBLIC
     fortfem_tensor_operator fortfem_capi fortsparse)
 if(FORTFEM_BUILD_TESTING)
