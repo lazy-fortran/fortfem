@@ -1,3 +1,22 @@
+module verified_mapped_majorant_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use fortfem_kinds, only: dp
+    use fortnum_interval, only: interval_t, interval
+    implicit none
+
+contains
+
+    subroutine zero_source(cell, coefficients, ok)
+        integer, intent(in) :: cell
+        type(interval_t), intent(out) :: coefficients(:)
+        logical, intent(out) :: ok
+        coefficients = interval(0._dp)
+        ok = cell >= 1
+    end subroutine
+
+end module verified_mapped_majorant_callbacks
+
 program test_verified_mapped_majorant
     use check, only: check_condition, check_summary
     use fortfem_kinds, only: dp
@@ -9,6 +28,7 @@ program test_verified_mapped_majorant
                                                    evaluate_triangle_raviart_thomas
     use equilibrated_test_mesh, only: test_mesh_t, build_test_mesh, cell_point, &
                                       random_rt_flux, edge_jump
+    use verified_mapped_majorant_callbacks, only: zero_source
     implicit none
     real(dp) :: vertices(2, 3), geometry(2, 10, 1), solution(10), flux(24, 1)
     real(dp) :: weight(10), a, b, exact, gx, gy, j21, j22, x, y, scale
@@ -163,13 +183,6 @@ contains
         end do
     end subroutine
 
-    subroutine zero_source(cell, coefficients, ok)
-        integer, intent(in) :: cell
-        type(interval_t), intent(out) :: coefficients(:)
-        logical, intent(out) :: ok
-        coefficients = interval(0._dp)
-        ok = cell >= 1
-    end subroutine
 
     subroutine shared_edge_rejection()
         real(dp) :: xy(2, 4), geo(2, 6, 2), fc(8, 2), u(4), w(6, 2)

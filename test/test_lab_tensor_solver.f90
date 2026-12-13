@@ -1,3 +1,43 @@
+module lab_tensor_solver_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+    real(dp) :: k12
+    real(dp) :: angle = 0
+    real(dp) :: chi = 1
+
+contains
+
+    subroutine coefficient(x, k, c)
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: k(:, :), c
+        if (size(x) /= 2) error stop 'coefficient dimension'
+        k = 0
+        k(1, 1) = chi*cos(angle)**2 + sin(angle)**2
+        k(2, 2) = chi*sin(angle)**2 + cos(angle)**2
+        k(1, 2) = (chi - 1)*cos(angle)*sin(angle)
+        k(2, 1) = k(1, 2)
+        c = 0
+    end subroutine
+
+    function exact(x) result(value)
+        real(dp), intent(in) :: x(:)
+        real(dp) :: value
+        value = sin(acos(-1.0_dp)*x(1))*sin(acos(-1.0_dp)*x(2))
+    end function
+
+    function forcing(x) result(value)
+        real(dp), intent(in) :: x(:)
+        real(dp) :: value
+        k12 = (chi - 1)*cos(angle)*sin(angle)
+        value = (chi + 1)*acos(-1.0_dp)**2*exact(x) - &
+                2*k12*acos(-1.0_dp)**2*cos(acos(-1.0_dp)*x(1))* &
+                cos(acos(-1.0_dp)*x(2))
+    end function
+
+end module lab_tensor_solver_callbacks
+
 program test_lab_tensor_solver
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use fortfem_tensor_mesh, only: tensor_mesh_t, structured_tensor_mesh
@@ -6,6 +46,7 @@ program test_lab_tensor_solver
     use fortfem_tensor_solver, only: tensor_solve_info_t, solve_tensor_diffusion, &
                     tensor_multigrid_t, build_tensor_multigrid, free_tensor_multigrid, &
                                      tensor_transfer, tensor_vcycle
+    use lab_tensor_solver_callbacks, only: coefficient, exact, forcing, chi, angle
     implicit none
     type(tensor_mesh_t) :: mesh
     type(tensor_operator_t) :: op
@@ -14,7 +55,6 @@ program test_lab_tensor_solver
     real(dp), allocatable :: rhs(:), x(:), check(:), coarse(:), fine(:), back(:)
     real(dp) :: error, ratio
     integer :: p, h, status, i, anisotropy
-    real(dp) :: chi = 1, angle = 0, k12
     print *, 'h p dofs iterations residual L2 (criterion 4)'
     do h = 2, 4, 2
         do p = 2, 8
@@ -89,30 +129,4 @@ program test_lab_tensor_solver
         error stop 'V-cycle symmetry'
     if (dot_product(fine, check) <= 0) error stop 'V-cycle positive energy'
     call free_tensor_multigrid(mg)
-
-contains
-    subroutine coefficient(x, k, c)
-        real(dp), intent(in) :: x(:)
-        real(dp), intent(out) :: k(:, :), c
-        if (size(x) /= 2) error stop 'coefficient dimension'
-        k = 0
-        k(1, 1) = chi*cos(angle)**2 + sin(angle)**2
-        k(2, 2) = chi*sin(angle)**2 + cos(angle)**2
-        k(1, 2) = (chi - 1)*cos(angle)*sin(angle)
-        k(2, 1) = k(1, 2)
-        c = 0
-    end subroutine
-    function exact(x) result(value)
-        real(dp), intent(in) :: x(:)
-        real(dp) :: value
-        value = sin(acos(-1.0_dp)*x(1))*sin(acos(-1.0_dp)*x(2))
-    end function
-    function forcing(x) result(value)
-        real(dp), intent(in) :: x(:)
-        real(dp) :: value
-        k12 = (chi - 1)*cos(angle)*sin(angle)
-        value = (chi + 1)*acos(-1.0_dp)**2*exact(x) - &
-                2*k12*acos(-1.0_dp)**2*cos(acos(-1.0_dp)*x(1))* &
-                cos(acos(-1.0_dp)*x(2))
-    end function
 end program

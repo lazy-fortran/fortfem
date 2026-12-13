@@ -156,15 +156,6 @@ contains
         end do
         call sparse_free(solver)
 
-    contains
-
-        pure subroutine radial_weight(point, value)
-            real(dp), intent(in) :: point(2)
-            real(dp), intent(out) :: value
-
-            value = point(1)
-        end subroutine radial_weight
-
     end subroutine advance_bspline_jorek_poloidal_flux_midpoint_steps
 
     subroutine assemble_bspline_h1_weighted_mass_csc( &
@@ -356,15 +347,6 @@ contains
             quadrature_order, compression, status)
         if (status%code /= 0) return
         rhs = bracket + 2.0_dp*adiabatic_index*compression
-
-    contains
-
-        pure subroutine radial_weight(point, value)
-            real(dp), intent(in) :: point(2)
-            real(dp), intent(out) :: value
-
-            value = point(1)
-        end subroutine radial_weight
 
     end subroutine apply_bspline_jorek_thermodynamic_rhs
 
@@ -667,22 +649,6 @@ contains
         if (status%code /= 0) return
         rhs = rhs - bracket
 
-    contains
-
-        pure subroutine inverse_radius_squared(point, value)
-            real(dp), intent(in) :: point(2)
-            real(dp), intent(out) :: value
-
-            value = 1.0_dp/point(1)**2
-        end subroutine inverse_radius_squared
-
-        pure subroutine inverse_radius(point, value)
-            real(dp), intent(in) :: point(2)
-            real(dp), intent(out) :: value
-
-            value = 1.0_dp/point(1)
-        end subroutine inverse_radius
-
     end subroutine apply_bspline_jorek_density_parallel_rhs
 
     subroutine apply_bspline_toroidal_product_derivative( &
@@ -857,22 +823,6 @@ contains
         end do
         call status_set(status, FORTSPARSE_OK, "")
 
-    contains
-
-        pure subroutine radial_weight(point, value)
-            real(dp), intent(in) :: point(2)
-            real(dp), intent(out) :: value
-
-            value = point(1)
-        end subroutine radial_weight
-
-        pure subroutine inverse_radius_squared(point, value)
-            real(dp), intent(in) :: point(2)
-            real(dp), intent(out) :: value
-
-            value = 1.0_dp/point(1)**2
-        end subroutine inverse_radius_squared
-
     end subroutine apply_bspline_jorek_flux_rhs
 
     subroutine apply_bspline_jorek_flux_jvp( &
@@ -922,15 +872,6 @@ contains
         if (status%code /= 0) return
         jvp = jvp - bracket_direction
         call status_set(status, FORTSPARSE_OK, "")
-
-    contains
-
-        pure subroutine radial_weight(point, value)
-            real(dp), intent(in) :: point(2)
-            real(dp), intent(out) :: value
-
-            value = point(1)
-        end subroutine radial_weight
 
     end subroutine apply_bspline_jorek_flux_jvp
 
@@ -1025,25 +966,9 @@ contains
         call assemble_bspline_h1_operator_csc( &
             knots_r, knots_z, degree_r, degree_z, control_points, weights, &
             quadrature_order, matrix, status, stiffness_coefficient=1.0_dp, &
-            mass_coefficient=1.0_dp, &
+            mass_coefficient=real(toroidal_mode**2, dp), &
             stiffness_weight_function=radial_weight, &
-            mass_weight_function=fourier_mass_weight)
-
-    contains
-
-        pure subroutine radial_weight(point, value)
-            real(dp), intent(in) :: point(2)
-            real(dp), intent(out) :: value
-
-            value = point(1)
-        end subroutine radial_weight
-
-        pure subroutine fourier_mass_weight(point, value)
-            real(dp), intent(in) :: point(2)
-            real(dp), intent(out) :: value
-
-            value = real(toroidal_mode**2, dp)/point(1)
-        end subroutine fourier_mass_weight
+            mass_weight_function=inverse_radius)
 
     end subroutine assemble_bspline_toroidal_fourier_laplacian_csc
 
@@ -1061,15 +986,6 @@ contains
             quadrature_order, matrix, status, stiffness_coefficient=1.0_dp, &
             mass_coefficient=0.0_dp, &
             stiffness_weight_function=inverse_radial_weight)
-
-    contains
-
-        pure subroutine inverse_radial_weight(point, value)
-            real(dp), intent(in) :: point(2)
-            real(dp), intent(out) :: value
-
-            value = 1.0_dp/point(1)
-        end subroutine inverse_radial_weight
 
     end subroutine assemble_bspline_grad_shafranov_csc
 
@@ -1884,6 +1800,9 @@ contains
                         if (present(mass_weight_function)) then
                             call mass_weight_function( &
                                 geometry_point, mass_weight_at_point)
+                            ! The coefficient scales a weight function instead of being replaced.
+                            if (present(mass_coefficient)) &
+                                mass_weight_at_point = mass_coefficient*mass_weight_at_point
                         end if
                         mass_field_at_point = 1.0_dp
                         if (present(mass_field_coefficients)) then
@@ -2397,5 +2316,37 @@ contains
             -matrix(1, 2), matrix(1, 1)], [2, 2])/determinant
         status = 0
     end subroutine inverse_2d
+
+
+    ! Module procedures, not internal ones: Flang passes internal procedures
+    ! through stack trampolines, which macOS on arm64 cannot execute.
+
+    pure subroutine radial_weight(point, value)
+        real(dp), intent(in) :: point(2)
+        real(dp), intent(out) :: value
+
+        value = point(1)
+    end subroutine radial_weight
+
+    pure subroutine inverse_radius_squared(point, value)
+        real(dp), intent(in) :: point(2)
+        real(dp), intent(out) :: value
+
+        value = 1.0_dp/point(1)**2
+    end subroutine inverse_radius_squared
+
+    pure subroutine inverse_radius(point, value)
+        real(dp), intent(in) :: point(2)
+        real(dp), intent(out) :: value
+
+        value = 1.0_dp/point(1)
+    end subroutine inverse_radius
+
+    pure subroutine inverse_radial_weight(point, value)
+        real(dp), intent(in) :: point(2)
+        real(dp), intent(out) :: value
+
+        value = 1.0_dp/point(1)
+    end subroutine inverse_radial_weight
 
 end module fortfem_assembly_bspline_2d

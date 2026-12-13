@@ -136,6 +136,22 @@ contains
 
 end module meridian_fourier_curl_fields
 
+module meridian_fourier_curl_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use fortfem_kinds, only: dp
+    implicit none
+
+contains
+
+    subroutine ident_map(p, x)
+        real(dp), intent(in) :: p(2)
+        real(dp), intent(out) :: x(2)
+        x = p
+    end subroutine ident_map
+
+end module meridian_fourier_curl_callbacks
+
 program test_meridian_fourier_curl
     !! Mode-coupled real-Fourier forms on the curl complex:
     !!  1. a phi-independent coefficient reproduces the per-n forms exactly
@@ -163,6 +179,7 @@ program test_meridian_fourier_curl
     use meridian_fourier_curl_fields, only: identity_t, coupled_t, periodic_t, field_t, &
         coupled_tensor, series, field_a, field_b, zc
     use meridian_test_meshes, only: make_warped_rectangle_mesh
+    use meridian_fourier_curl_callbacks, only: ident_map
     implicit none
 
     real(dp), parameter :: pi = acos(-1.0_dp)
@@ -478,9 +495,7 @@ contains
         call meridian_fourier_curl_curl(fs, modes, nphi, cpd, s, st)
         call record(st == 0, "coupled assemblies")
         dm1 = to_dense(m1); dm2 = to_dense(m2); ds = to_dense(s)
-        err = maxval(abs(dm1 - transpose(dm1)))/maxval(abs(dm1))
-        err = max(err, maxval(abs(dm2 - transpose(dm2)))/maxval(abs(dm2)))
-        err = max(err, maxval(abs(ds - transpose(ds)))/maxval(abs(ds)))
+        err = max(asymmetry(dm1), asymmetry(dm2), asymmetry(ds))
         print '(a, es10.3)', "  asymmetry: ", err
         call record(err <= 1.0e-14_dp, "mass and curl-curl blocks are symmetric")
         call record(cholesky_ok(dm1), "V1 mass is positive definite")
@@ -629,11 +644,6 @@ contains
             "gradient coupling exact on polynomial-trigonometric fields")
     end subroutine test_exact_forms
 
-    subroutine ident_map(p, x)
-        real(dp), intent(in) :: p(2)
-        real(dp), intent(out) :: x(2)
-        x = p
-    end subroutine ident_map
 
     function field_dofs(fs, f) result(x)
         !! Fourier-V1 dofs of the field of meridian_fourier_curl_fields.
@@ -749,5 +759,16 @@ contains
             w(i) = 2.0_dp/((1.0_dp - z*z)*pp*pp)
         end do
     end subroutine gauss_legendre
+
+    ! A temporary transpose: nvfortran 26.3 fails internally (normalize_forall)
+    ! on maxval(abs(a - transpose(a))) in one expression.
+    function asymmetry(a) result(err)
+        real(dp), intent(in) :: a(:, :)
+        real(dp) :: err
+        real(dp), allocatable :: at(:, :)
+
+        at = transpose(a)
+        err = maxval(abs(a - at))/maxval(abs(a))
+    end function asymmetry
 
 end program test_meridian_fourier_curl

@@ -1,16 +1,85 @@
+module triangle_level_quadrature_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use fortfem_kinds, only: dp
+    use fortfem_triangle_level_quadrature
+    use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+    implicit none
+    real(dp), parameter :: radius = .125_dp
+    integer :: mode
+
+contains
+
+    subroutine callback(point, values, status)
+        real(dp), intent(in) :: point(2)
+        real(dp), intent(out) :: values(:)
+        integer, intent(out) :: status
+        real(dp) :: x, y, distance, indicator
+        status = 0
+        x = point(1)
+        y = point(2)
+        select case (mode)
+        case (0)
+            values = [1._dp, x, y, x*y, x*x, x - y]
+        case (1)
+            indicator = 0
+            if (y*y > .25_dp) indicator = 1
+            values = [indicator, max(y*y - .25_dp, 0._dp), indicator, &
+                -indicator, 0._dp, 1._dp]
+        case (2)
+            distance = (x - .25_dp)**2 + (y - .25_dp)**2
+            indicator = 0
+            if (distance < radius**2) indicator = 1
+            values = [indicator, max(radius**2 - distance, 0._dp), x*indicator, &
+                (x - y)*indicator, 1._dp, 1._dp]
+        case (3)
+            values = [merge(1._dp, 0._dp, x > .25_dp), &
+                merge(1._dp, 0._dp, x > .75_dp), max(x - .25_dp, 0._dp), &
+                max(x - .75_dp, 0._dp), 1._dp, 0._dp]
+        case (9)
+            indicator = -1
+            if (y > .5_dp) indicator = 1
+            values = [abs(y - .5_dp), indicator, y*indicator, y*y*indicator, 1._dp, 0._dp]
+        case (6)
+            values = [1/(1 + x), x/(1 + x), y/(1 + x), y**16, &
+                1/(.05_dp + y), (x - y)/(1 + x + y)]
+        case (7)
+            distance = x*x + y*y
+            indicator = 0
+            if (distance < radius**2) indicator = 1
+            values = [indicator, max(radius**2 - distance, 0._dp), x*indicator, &
+                (x - y)*indicator, 1._dp, 1._dp]
+        case (8)
+            distance = (x - .25_dp)**2 + (y - .25_dp)**2
+            values = [merge(1._dp, 0._dp, distance < radius**2 &
+                .and. distance > .0625_dp**2), &
+                merge(1._dp, 0._dp, distance < .0625_dp**2), &
+                merge(1._dp, 0._dp, distance < radius**2), &
+                0._dp, 1._dp, 1._dp]
+        case (4)
+            status = 42
+            values = 0
+        case (5)
+            values = ieee_value(0._dp, ieee_quiet_nan)
+        end select
+    end subroutine callback
+
+end module triangle_level_quadrature_callbacks
+
 program test_triangle_level_quadrature
     use fortfem_kinds, only: dp
     use check, only: check_condition, check_summary
     use fortfem_triangle_level_quadrature
     use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
+    use triangle_level_quadrature_callbacks, only: callback, mode, radius
     implicit none
     type(triangle_level_workspace_t) :: workspace, limited
     real(dp) :: coefficients(6), expected(6), nodal(6), integral(6), error(6)
     real(dp) :: replay(6), values(6), absolute(6), levels(2), gauge
     real(dp), parameter :: nodes(2, 6) = reshape([0._dp, 0._dp, 1._dp, 0._dp, &
         0._dp, 1._dp, .5_dp, 0._dp, .5_dp, .5_dp, 0._dp, .5_dp], [2, 6])
-    real(dp), parameter :: pi = acos(-1._dp), radius = .125_dp
-    integer :: status, i, trial, mode
+    real(dp), parameter :: pi = acos(-1._dp)
+    integer :: status, i, trial
     character(180) :: message
     mode = 0
     call initialize_triangle_level_workspace(workspace, 6, 4, status)
@@ -179,59 +248,6 @@ contains
         value = c(1) + c(2)*point(1) + c(3)*point(2) + c(4)*point(1)**2 + &
             c(5)*point(1)*point(2) + c(6)*point(2)**2
     end function polynomial
-    subroutine callback(point, values, status)
-        real(dp), intent(in) :: point(2)
-        real(dp), intent(out) :: values(:)
-        integer, intent(out) :: status
-        real(dp) :: x, y, distance, indicator
-        status = 0
-        x = point(1)
-        y = point(2)
-        select case (mode)
-        case (0)
-            values = [1._dp, x, y, x*y, x*x, x - y]
-        case (1)
-            indicator = 0
-            if (y*y > .25_dp) indicator = 1
-            values = [indicator, max(y*y - .25_dp, 0._dp), indicator, &
-                -indicator, 0._dp, 1._dp]
-        case (2)
-            distance = (x - .25_dp)**2 + (y - .25_dp)**2
-            indicator = 0
-            if (distance < radius**2) indicator = 1
-            values = [indicator, max(radius**2 - distance, 0._dp), x*indicator, &
-                (x - y)*indicator, 1._dp, 1._dp]
-        case (3)
-            values = [merge(1._dp, 0._dp, x > .25_dp), &
-                merge(1._dp, 0._dp, x > .75_dp), max(x - .25_dp, 0._dp), &
-                max(x - .75_dp, 0._dp), 1._dp, 0._dp]
-        case (9)
-            indicator = -1
-            if (y > .5_dp) indicator = 1
-            values = [abs(y - .5_dp), indicator, y*indicator, y*y*indicator, 1._dp, 0._dp]
-        case (6)
-            values = [1/(1 + x), x/(1 + x), y/(1 + x), y**16, &
-                1/(.05_dp + y), (x - y)/(1 + x + y)]
-        case (7)
-            distance = x*x + y*y
-            indicator = 0
-            if (distance < radius**2) indicator = 1
-            values = [indicator, max(radius**2 - distance, 0._dp), x*indicator, &
-                (x - y)*indicator, 1._dp, 1._dp]
-        case (8)
-            distance = (x - .25_dp)**2 + (y - .25_dp)**2
-            values = [merge(1._dp, 0._dp, distance < radius**2 &
-                .and. distance > .0625_dp**2), &
-                merge(1._dp, 0._dp, distance < .0625_dp**2), &
-                merge(1._dp, 0._dp, distance < radius**2), &
-                0._dp, 1._dp, 1._dp]
-        case (4)
-            status = 42
-            values = 0
-        case (5)
-            values = ieee_value(0._dp, ieee_quiet_nan)
-        end select
-    end subroutine callback
     subroutine verify_trace(expected)
         real(dp), intent(in) :: expected(6)
         integer :: index, callback_status

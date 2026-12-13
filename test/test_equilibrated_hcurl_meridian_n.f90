@@ -1,66 +1,14 @@
-program test_equilibrated_hcurl_meridian_n
-    !! Patchwise equilibrated bound for the gauge-fixed per-n meridian
-    !! curl-curl problem (fortfem_equilibrated_hcurl_meridian_n).
-    !!   1. Exact recovery: A_h a degree-2 polynomial field in the discrete
-    !!      space on a straight mesh with continuous rot A_h, J = curl_n^*
-    !!      curl_n A_h in closed form: the bound vanishes to rounding.
-    !!   2. Manufactured A* (A_phi = 0, zero tangential trace) on a curved
-    !!      annulus, J = curl curl A* by finite differences of the analytic
-    !!      field, Galerkin A_h in V1 with a = 0, for several n: the bound is
-    !!      >= the exact energy error ||curl_n (A* - A_h)|| on every mesh, the
-    !!      efficiency index stays below a measured cap and the bound
-    !!      converges at the energy rate.
-    !!   3. A non-Galerkin A_h (L2 projection of A*): bound >= error as well.
-    !$ use omp_lib, only: omp_get_max_threads, omp_set_num_threads
-    use check, only: check_condition, check_summary
-    use fortfem_equilibrated_hcurl_meridian_n, only: HCURL_GLOBAL, HCURL_OK, &
-        HCURL_NOT_GAUGE_FIXED, HCURL_PATCHWISE, meridian_hcurl_equilibrated_bound, &
-        meridian_hcurl_estimate_t
+module equilibrated_hcurl_meridian_n_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
     use fortfem_kinds, only: dp
-    use fortfem_meridian_curved_mesh, only: meridian_mesh_t
-    use fortfem_meridian_feec_n, only: meridian_feec_build, meridian_feec_t, &
-        meridian_error_norm, meridian_load, meridian_op_complex, &
-        meridian_real_to_complex, meridian_stiffness
-    use fortsparse, only: csc_matvec, csc_z_t
-    use meridian_test_fields, only: ann_c, ann_r1, ann_r2, fun_a0star, &
-        fun_b0star, fun_j0star, mode_n, project, rect_chi, solve_z, zero_rows
-    use meridian_test_meshes, only: make_annulus_mesh, make_bubble_rectangle_mesh
+    use meridian_test_fields, only: mode_n
     implicit none
-
-    complex(dp), parameter :: ca1 = (1.0_dp, 0.5_dp), ca2 = (0.8_dp, -0.3_dp)
-    real(dp) :: cyl_r0 = 0.0_dp !! > 0: cylinder chart (metric radius R0)
-    logical :: all_passed
-
-    all_passed = .true.
-    !$ call omp_set_num_threads(min(4, omp_get_max_threads()))
-    ann_c = 3.0_dp
-    ann_r1 = 0.4_dp
-    ann_r2 = 1.0_dp
-    call exact_recovery(3, 3, 2, 0.0_dp)
-    call exact_recovery(3, 4, 1, 0.0_dp)
-    call exact_recovery(3, 3, 2, 1.7_dp)
-    rect_chi = .true.
-    call run_manufactured(1, 2, [1, 3], 5, .true., HCURL_GLOBAL, 2.6_dp, .true.)
-    call run_manufactured(1, 3, [2], 5, .true., HCURL_GLOBAL, 1.05_dp, .true.)
-    call run_manufactured(2, 3, [1, 3], 5, .true., HCURL_GLOBAL, 1.8_dp, .true.)
-    call run_manufactured(2, 4, [2], 4, .true., HCURL_GLOBAL, 1.05_dp, .true.)
-    call run_manufactured(3, 4, [2], 3, .true., HCURL_GLOBAL, 1.3_dp, .true.)
-    call run_manufactured(2, 3, [3], 4, .false., HCURL_GLOBAL, 0.0_dp, .false.)
-    call run_manufactured(2, 3, [1, 3, 10], 4, .true., HCURL_PATCHWISE, 0.0_dp, &
-        .false.)
-    call check_summary("Meridian per-n H(curl) equilibrated bound")
-    if (.not. all_passed) error stop 1
+    complex(dp), parameter :: ca2 = (0.8_dp, -0.3_dp)
+    complex(dp), parameter :: ca1 = (1.0_dp, 0.5_dp)
+    real(dp) :: cyl_r0 = 0.0_dp
 
 contains
-
-    subroutine record(c, d)
-        logical, intent(in) :: c
-        character(len=*), intent(in) :: d
-        all_passed = all_passed .and. c
-        call check_condition(c, d)
-    end subroutine record
-
-    ! ---- exact recovery -------------------------------------------------
 
     subroutine poly_a(x, v)
         !! Degree-2 poloidal field with linear rot A (physical components).
@@ -102,6 +50,73 @@ contains
             v(3) = (-(w + r*wr) + nn*nn*a(3)/r)/r
         end if
     end subroutine poly_j
+
+end module equilibrated_hcurl_meridian_n_callbacks
+
+program test_equilibrated_hcurl_meridian_n
+    !! Patchwise equilibrated bound for the gauge-fixed per-n meridian
+    !! curl-curl problem (fortfem_equilibrated_hcurl_meridian_n).
+    !!   1. Exact recovery: A_h a degree-2 polynomial field in the discrete
+    !!      space on a straight mesh with continuous rot A_h, J = curl_n^*
+    !!      curl_n A_h in closed form: the bound vanishes to rounding.
+    !!   2. Manufactured A* (A_phi = 0, zero tangential trace) on a curved
+    !!      annulus, J = curl curl A* by finite differences of the analytic
+    !!      field, Galerkin A_h in V1 with a = 0, for several n: the bound is
+    !!      >= the exact energy error ||curl_n (A* - A_h)|| on every mesh, the
+    !!      efficiency index stays below a measured cap and the bound
+    !!      converges at the energy rate.
+    !!   3. A non-Galerkin A_h (L2 projection of A*): bound >= error as well.
+    !$ use omp_lib, only: omp_get_max_threads, omp_set_num_threads
+    use check, only: check_condition, check_summary
+    use fortfem_equilibrated_hcurl_meridian_n, only: HCURL_GLOBAL, HCURL_OK, &
+        HCURL_NOT_GAUGE_FIXED, HCURL_PATCHWISE, meridian_hcurl_equilibrated_bound, &
+        meridian_hcurl_estimate_t
+    use fortfem_kinds, only: dp
+    use fortfem_meridian_curved_mesh, only: meridian_mesh_t
+    use fortfem_meridian_feec_n, only: meridian_feec_build, meridian_feec_t, &
+        meridian_error_norm, meridian_load, meridian_op_complex, &
+        meridian_real_to_complex, meridian_stiffness
+    use fortsparse, only: csc_matvec, csc_z_t
+    use meridian_test_fields, only: ann_c, ann_r1, ann_r2, fun_a0star, &
+        fun_b0star, fun_j0star, mode_n, project, rect_chi, solve_z, zero_rows
+    use meridian_test_meshes, only: make_annulus_mesh, make_bubble_rectangle_mesh
+    use equilibrated_hcurl_meridian_n_callbacks, only: poly_a, poly_j, cyl_r0
+    implicit none
+
+    logical :: all_passed
+
+    all_passed = .true.
+    !$ call omp_set_num_threads(min(4, omp_get_max_threads()))
+    ann_c = 3.0_dp
+    ann_r1 = 0.4_dp
+    ann_r2 = 1.0_dp
+    call exact_recovery(3, 3, 2, 0.0_dp)
+    call exact_recovery(3, 4, 1, 0.0_dp)
+    call exact_recovery(3, 3, 2, 1.7_dp)
+    rect_chi = .true.
+    call run_manufactured(1, 2, [1, 3], 5, .true., HCURL_GLOBAL, 2.6_dp, .true.)
+    call run_manufactured(1, 3, [2], 5, .true., HCURL_GLOBAL, 1.05_dp, .true.)
+    call run_manufactured(2, 3, [1, 3], 5, .true., HCURL_GLOBAL, 1.8_dp, .true.)
+    call run_manufactured(2, 4, [2], 4, .true., HCURL_GLOBAL, 1.05_dp, .true.)
+    call run_manufactured(3, 4, [2], 3, .true., HCURL_GLOBAL, 1.3_dp, .true.)
+    call run_manufactured(2, 3, [3], 4, .false., HCURL_GLOBAL, 0.0_dp, .false.)
+    call run_manufactured(2, 3, [1, 3, 10], 4, .true., HCURL_PATCHWISE, 0.0_dp, &
+        .false.)
+    call check_summary("Meridian per-n H(curl) equilibrated bound")
+    if (.not. all_passed) error stop 1
+
+contains
+
+    subroutine record(c, d)
+        logical, intent(in) :: c
+        character(len=*), intent(in) :: d
+        all_passed = all_passed .and. c
+        call check_condition(c, d)
+    end subroutine record
+
+    ! ---- exact recovery -------------------------------------------------
+
+
 
     subroutine exact_recovery(k, m, n, r0)
         integer, intent(in) :: k, m, n

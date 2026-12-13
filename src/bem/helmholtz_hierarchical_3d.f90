@@ -9,7 +9,7 @@ module fortfem_helmholtz_hierarchical_3d
     use fortfem_kinds, only: dp
     use fortfem_panel_cluster_tree_3d, only: build_panel_cluster_tree_3d
     use fortfem_triangle_duffy_quadrature, only: triangle_duffy_quadrature
-    use fortnum_krylov, only: complex_gmres_operator, KRYLOV_OK
+    use fortnum_krylov, only: complex_gmres, complex_linear_operator_t, KRYLOV_OK
     implicit none
 
     private
@@ -18,6 +18,23 @@ module fortfem_helmholtz_hierarchical_3d
     public :: apply_helmholtz_cfie_p0_hierarchical_3d
     public :: solve_helmholtz_dirichlet_p0_hierarchical_3d
     public :: solve_helmholtz_cfie_p0_hierarchical_3d
+
+
+    ! The prebuilt cluster tree as a GMRES operator. An object instead of an
+    ! internal procedure: Flang passes those through stack trampolines, which
+    ! macOS on arm64 cannot execute.
+    type, extends(complex_linear_operator_t) :: hierarchical_operator_t
+        logical :: cfie = .false.
+        real(dp) :: wave_number = 0.0_dp, coupling = 0.0_dp, opening_angle = 0.0_dp
+        integer :: node_count = 0, interaction_count = 0
+        integer, allocatable :: first_child(:), inverse_position(:), last(:), first(:)
+        integer, allocatable :: permutation(:), second_child(:), near_first(:), near_source(:)
+        real(dp), allocatable :: areas(:), centers(:, :), normals(:, :)
+        real(dp), allocatable :: node_centers(:, :), radii(:)
+        complex(dp), allocatable :: self_diagonal(:), near_single(:), near_double(:)
+    contains
+        procedure :: apply => apply_hierarchical_operator
+    end type hierarchical_operator_t
 
 contains
 
@@ -135,6 +152,7 @@ contains
         real(dp), allocatable :: node_centers(:, :), radii(:)
         complex(dp), allocatable :: right_hand_side(:), self_diagonal(:)
         integer :: krylov_status, node_count
+        type(hierarchical_operator_t) :: operator
 
         status = 1
         iterations = 0
@@ -161,31 +179,29 @@ contains
         allocate(density(size(areas)), right_hand_side(size(areas)))
         density = cmplx(0.0_dp, 0.0_dp, dp)
         right_hand_side = boundary_value*areas
-        call complex_gmres_operator( &
-            matvec, right_hand_side, density, tolerance, max_iterations, &
+        operator%wave_number = wave_number
+        operator%opening_angle = opening_angle
+        operator%node_count = node_count
+        call move_alloc(first_child, operator%first_child)
+        call move_alloc(inverse_position, operator%inverse_position)
+        call move_alloc(last, operator%last)
+        call move_alloc(first, operator%first)
+        call move_alloc(permutation, operator%permutation)
+        call move_alloc(second_child, operator%second_child)
+        call move_alloc(areas, operator%areas)
+        call move_alloc(centers, operator%centers)
+        call move_alloc(node_centers, operator%node_centers)
+        call move_alloc(radii, operator%radii)
+        call move_alloc(self_diagonal, operator%self_diagonal)
+        call complex_gmres( &
+            operator, right_hand_side, density, tolerance, max_iterations, &
             restart, krylov_status, iterations, residual_norm)
+        interaction_count = operator%interaction_count
         if (krylov_status /= KRYLOV_OK) then
             status = 2
             return
         end if
         status = 0
-
-    contains
-
-        subroutine matvec(input, output)
-            complex(dp), intent(in) :: input(:)
-            complex(dp), intent(out) :: output(:)
-
-            integer :: matvec_interactions
-
-            call apply_prebuilt( &
-                input, wave_number, opening_angle, areas, centers, &
-                permutation, inverse_position, first, last, first_child, &
-                second_child, node_centers, radii, node_count, self_diagonal, &
-                output, matvec_interactions)
-            interaction_count = interaction_count + matvec_interactions
-        end subroutine matvec
-
     end subroutine solve_helmholtz_dirichlet_p0_hierarchical_3d
 
     subroutine solve_helmholtz_cfie_p0_hierarchical_3d( &
@@ -211,6 +227,7 @@ contains
         complex(dp), allocatable :: right_hand_side(:)
         complex(dp), allocatable :: self_diagonal(:)
         integer :: krylov_status, node_count
+        type(hierarchical_operator_t) :: operator
 
         status = 1
         iterations = 0
@@ -238,32 +255,36 @@ contains
         allocate(density(size(areas)), right_hand_side(size(areas)))
         density = cmplx(0.0_dp, 0.0_dp, dp)
         right_hand_side = boundary_value*areas
-        call complex_gmres_operator( &
-            matvec, right_hand_side, density, tolerance, max_iterations, &
+        operator%cfie = .true.
+        operator%wave_number = wave_number
+        operator%coupling = coupling
+        operator%opening_angle = opening_angle
+        operator%node_count = node_count
+        call move_alloc(first_child, operator%first_child)
+        call move_alloc(inverse_position, operator%inverse_position)
+        call move_alloc(last, operator%last)
+        call move_alloc(first, operator%first)
+        call move_alloc(permutation, operator%permutation)
+        call move_alloc(second_child, operator%second_child)
+        call move_alloc(areas, operator%areas)
+        call move_alloc(centers, operator%centers)
+        call move_alloc(node_centers, operator%node_centers)
+        call move_alloc(radii, operator%radii)
+        call move_alloc(self_diagonal, operator%self_diagonal)
+        call move_alloc(near_first, operator%near_first)
+        call move_alloc(near_source, operator%near_source)
+        call move_alloc(normals, operator%normals)
+        call move_alloc(near_single, operator%near_single)
+        call move_alloc(near_double, operator%near_double)
+        call complex_gmres( &
+            operator, right_hand_side, density, tolerance, max_iterations, &
             restart, krylov_status, iterations, residual_norm)
+        interaction_count = operator%interaction_count
         if (krylov_status /= KRYLOV_OK) then
             status = 2
             return
         end if
         status = 0
-
-    contains
-
-        subroutine matvec(input, output)
-            complex(dp), intent(in) :: input(:)
-            complex(dp), intent(out) :: output(:)
-
-            integer :: matvec_interactions
-
-            call apply_cfie_prebuilt( &
-                input, wave_number, coupling, opening_angle, areas, centers, &
-                normals, permutation, inverse_position, first, last, &
-                first_child, second_child, node_centers, radii, node_count, &
-                self_diagonal, near_first, near_source, near_single, &
-                near_double, output, matvec_interactions)
-            interaction_count = interaction_count + matvec_interactions
-        end subroutine matvec
-
     end subroutine solve_helmholtz_cfie_p0_hierarchical_3d
 
     subroutine precompute_self_diagonal( &
@@ -735,5 +756,30 @@ contains
             first(3)*second(1) - first(1)*second(3), &
             first(1)*second(2) - first(2)*second(1)]
     end function cross_product
+
+
+    subroutine apply_hierarchical_operator(self, input, output)
+        class(hierarchical_operator_t), intent(inout) :: self
+        complex(dp), intent(in) :: input(:)
+        complex(dp), intent(out) :: output(:)
+        integer :: interactions
+
+        if (self%cfie) then
+            call apply_cfie_prebuilt( &
+                input, self%wave_number, self%coupling, self%opening_angle, &
+                self%areas, self%centers, self%normals, self%permutation, &
+                self%inverse_position, self%first, self%last, self%first_child, &
+                self%second_child, self%node_centers, self%radii, self%node_count, &
+                self%self_diagonal, self%near_first, self%near_source, &
+                self%near_single, self%near_double, output, interactions)
+        else
+            call apply_prebuilt( &
+                input, self%wave_number, self%opening_angle, self%areas, &
+                self%centers, self%permutation, self%inverse_position, self%first, &
+                self%last, self%first_child, self%second_child, self%node_centers, &
+                self%radii, self%node_count, self%self_diagonal, output, interactions)
+        end if
+        self%interaction_count = self%interaction_count + interactions
+    end subroutine apply_hierarchical_operator
 
 end module fortfem_helmholtz_hierarchical_3d

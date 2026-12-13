@@ -18,24 +18,22 @@ contains
         real(dp), intent(in) :: x(:)
         real(dp), intent(out) :: values(:, :) ! (quadrature points, cells)
         integer :: e, nl, mq, ws
+        real(dp), allocatable :: u(:), t1(:), t2(:)
+        integer :: c(3)
         nl = product(op%ni); mq = product(op%no)
         ws = maxval([op%ni, op%no])**3
-        !$omp parallel default(shared) private(e)
-        block
-            real(dp), allocatable :: u(:), t1(:), t2(:)
-            integer :: c(3)
-            allocate (u(nl), t1(ws), t2(ws))
-            !$omp do schedule(static)
-            do e = 1, op%mesh%nelem
-                c = op%cell(:, e)
-                u = x(op%mesh%dof(:, e))
-                call tensor_contract(op%ni, op%no, op%line(1)%b(:, :, c(1)), &
-                                     op%line(2)%b(:, :, c(2)), &
-                                     op%line(3)%b(:, :, c(3)), u, values(:, e), &
-                                     t1, t2)
-            end do
-            !$omp end do
-        end block
+        !$omp parallel default(shared) private(e) private(u,t1,t2,c)
+        allocate (u(nl), t1(ws), t2(ws))
+        !$omp do schedule(static)
+        do e = 1, op%mesh%nelem
+            c = op%cell(:, e)
+            u = x(op%mesh%dof(:, e))
+            call tensor_contract(op%ni, op%no, op%line(1)%b(:, :, c(1)), &
+                                 op%line(2)%b(:, :, c(2)), &
+                                 op%line(3)%b(:, :, c(3)), u, values(:, e), &
+                                 t1, t2)
+        end do
+        !$omp end do
         !$omp end parallel
     end subroutine
 
@@ -48,41 +46,39 @@ contains
         logical, intent(in), optional :: eliminate
         logical :: mask
         integer :: e, ce, colour, a, nl, mq, ws
+        real(dp), allocatable :: u(:), q(:), v(:), t1(:), t2(:)
+        integer :: c(3)
         mask = .true.
         if (present(eliminate)) mask = eliminate
         nl = product(op%ni); mq = product(op%no)
         ws = maxval([op%ni, op%no])**3
         y = 0
-        !$omp parallel default(shared) private(e,ce,colour,a)
-        block
-            real(dp), allocatable :: u(:), q(:), v(:), t1(:), t2(:)
-            integer :: c(3)
-            allocate (u(nl), q(mq), v(nl), t1(ws), t2(ws))
-            do colour = 1, op%ncolours
-                !$omp do schedule(static)
-                do ce = op%colour_ptr(colour), op%colour_ptr(colour + 1) - 1
-                    e = op%colour_cells(ce)
-                    c = op%cell(:, e)
-                    do a = 1, nl
-                        u(a) = x(op%mesh%dof(a, e))
-                        if (mask) then
-                            if (op%mesh%boundary(op%mesh%dof(a, e))) u(a) = 0
-                        end if
-                    end do
-                    call tensor_contract(op%ni, op%no, op%line(1)%b(:, :, c(1)), &
-                                         op%line(2)%b(:, :, c(2)), &
-                                         op%line(3)%b(:, :, c(3)), u, q, t1, t2)
-                    q = q*weight(:, e)*op%volume(:, e)
-                    call tensor_contract(op%no, op%ni, op%trans(1)%bt(:, :, c(1)), &
-                                         op%trans(2)%bt(:, :, c(2)), &
-                                         op%trans(3)%bt(:, :, c(3)), q, v, t1, t2)
-                    do a = 1, nl
-                        y(op%mesh%dof(a, e)) = y(op%mesh%dof(a, e)) + v(a)
-                    end do
+        !$omp parallel default(shared) private(e,ce,colour,a) private(u,q,v,t1,t2,c)
+        allocate (u(nl), q(mq), v(nl), t1(ws), t2(ws))
+        do colour = 1, op%ncolours
+            !$omp do schedule(static)
+            do ce = op%colour_ptr(colour), op%colour_ptr(colour + 1) - 1
+                e = op%colour_cells(ce)
+                c = op%cell(:, e)
+                do a = 1, nl
+                    u(a) = x(op%mesh%dof(a, e))
+                    if (mask) then
+                        if (op%mesh%boundary(op%mesh%dof(a, e))) u(a) = 0
+                    end if
                 end do
-                !$omp end do
+                call tensor_contract(op%ni, op%no, op%line(1)%b(:, :, c(1)), &
+                                     op%line(2)%b(:, :, c(2)), &
+                                     op%line(3)%b(:, :, c(3)), u, q, t1, t2)
+                q = q*weight(:, e)*op%volume(:, e)
+                call tensor_contract(op%no, op%ni, op%trans(1)%bt(:, :, c(1)), &
+                                     op%trans(2)%bt(:, :, c(2)), &
+                                     op%trans(3)%bt(:, :, c(3)), q, v, t1, t2)
+                do a = 1, nl
+                    y(op%mesh%dof(a, e)) = y(op%mesh%dof(a, e)) + v(a)
+                end do
             end do
-        end block
+            !$omp end do
+        end do
         !$omp end parallel
         if (mask) then
             where (op%mesh%boundary) y = 0
@@ -98,32 +94,30 @@ contains
         logical, intent(in), optional :: eliminate
         logical :: mask
         integer :: e, ce, colour, a, nl, mq, ws
+        real(dp), allocatable :: q(:), v(:), t1(:), t2(:)
+        integer :: c(3)
         mask = .true.
         if (present(eliminate)) mask = eliminate
         nl = product(op%ni); mq = product(op%no)
         ws = maxval([op%ni, op%no])**3
         rhs = 0
-        !$omp parallel default(shared) private(e,ce,colour,a)
-        block
-            real(dp), allocatable :: q(:), v(:), t1(:), t2(:)
-            integer :: c(3)
-            allocate (q(mq), v(nl), t1(ws), t2(ws))
-            do colour = 1, op%ncolours
-                !$omp do schedule(static)
-                do ce = op%colour_ptr(colour), op%colour_ptr(colour + 1) - 1
-                    e = op%colour_cells(ce)
-                    c = op%cell(:, e)
-                    q = values(:, e)*op%volume(:, e)
-                    call tensor_contract(op%no, op%ni, op%trans(1)%bt(:, :, c(1)), &
-                                         op%trans(2)%bt(:, :, c(2)), &
-                                         op%trans(3)%bt(:, :, c(3)), q, v, t1, t2)
-                    do a = 1, nl
-                        rhs(op%mesh%dof(a, e)) = rhs(op%mesh%dof(a, e)) + v(a)
-                    end do
+        !$omp parallel default(shared) private(e,ce,colour,a) private(q,v,t1,t2,c)
+        allocate (q(mq), v(nl), t1(ws), t2(ws))
+        do colour = 1, op%ncolours
+            !$omp do schedule(static)
+            do ce = op%colour_ptr(colour), op%colour_ptr(colour + 1) - 1
+                e = op%colour_cells(ce)
+                c = op%cell(:, e)
+                q = values(:, e)*op%volume(:, e)
+                call tensor_contract(op%no, op%ni, op%trans(1)%bt(:, :, c(1)), &
+                                     op%trans(2)%bt(:, :, c(2)), &
+                                     op%trans(3)%bt(:, :, c(3)), q, v, t1, t2)
+                do a = 1, nl
+                    rhs(op%mesh%dof(a, e)) = rhs(op%mesh%dof(a, e)) + v(a)
                 end do
-                !$omp end do
             end do
-        end block
+            !$omp end do
+        end do
         !$omp end parallel
         if (mask) then
             where (op%mesh%boundary) rhs = 0

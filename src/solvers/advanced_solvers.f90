@@ -14,7 +14,7 @@ module fortfem_advanced_solvers
         sparse_ilut_factor_t
     use fortsparse, only: fortsparse_status_t
     use fortnum_linalg, only: dense_solve
-    use fortnum_krylov, only: KRYLOV_OK, real_gmres_operator
+    use fortnum_krylov, only: KRYLOV_OK, real_gmres, real_linear_operator_t
     implicit none
     private
 
@@ -68,19 +68,28 @@ module fortfem_advanced_solvers
         type(sparse_ilut_factor_t) :: sparse_ilut
     end type preconditioner_t
 
-    abstract interface
-        subroutine matvec_proc(v_in, v_out)
-            import :: dp
-            real(dp), intent(in) :: v_in(:)
-            real(dp), intent(out) :: v_out(:)
-        end subroutine matvec_proc
 
-        subroutine precond_proc(r_in, z_out)
-            import :: dp
-            real(dp), intent(in) :: r_in(:)
-            real(dp), intent(out) :: z_out(:)
-        end subroutine precond_proc
-    end interface
+    ! Operators as objects instead of internal procedures: Flang passes those
+    ! through stack trampolines, which macOS on arm64 cannot execute.
+    type, extends(real_linear_operator_t) :: sparse_operator_t
+        type(sparse_matrix_t), pointer :: a => null()
+        !> Left preconditioner applied after A when associated.
+        type(preconditioner_t), pointer :: m => null()
+    contains
+        procedure :: apply => apply_sparse_operator
+    end type sparse_operator_t
+
+    type, extends(real_linear_operator_t) :: dense_operator_t
+        real(dp), pointer :: a(:, :) => null()
+    contains
+        procedure :: apply => apply_dense_operator
+    end type dense_operator_t
+
+    type, extends(real_linear_operator_t) :: preconditioner_operator_t
+        type(preconditioner_t), pointer :: m => null()
+    contains
+        procedure :: apply => apply_preconditioner_operator
+    end type preconditioner_operator_t
 
 contains
 
@@ -196,92 +205,64 @@ contains
     end subroutine solve_sparse
 
     subroutine cg_solve_sparse_impl(A_sparse, b, x, opts, stats)
-        type(sparse_matrix_t), intent(in) :: A_sparse
+        type(sparse_matrix_t), intent(in), target :: A_sparse
         real(dp), intent(in) :: b(:)
         real(dp), intent(inout) :: x(:)
         type(solver_options_t), intent(in) :: opts
         type(solver_stats_t), intent(out) :: stats
+        type(sparse_operator_t) :: operator
 
-        call cg_solve_operator(sparse_matvec, b, x, opts, stats)
-
-    contains
-
-        subroutine sparse_matvec(v_in, v_out)
-            real(dp), intent(in) :: v_in(:)
-            real(dp), intent(out) :: v_out(:)
-
-            call spmv(A_sparse, v_in, v_out)
-        end subroutine sparse_matvec
+        operator%a => A_sparse
+        call cg_solve_operator(operator, b, x, opts, stats)
 
     end subroutine cg_solve_sparse_impl
 
     subroutine pcg_solve_sparse_impl(A_sparse, b, x, opts, stats, precond)
-        type(sparse_matrix_t), intent(in) :: A_sparse
+        type(sparse_matrix_t), intent(in), target :: A_sparse
         real(dp), intent(in) :: b(:)
         real(dp), intent(inout) :: x(:)
         type(solver_options_t), intent(in) :: opts
         type(solver_stats_t), intent(out) :: stats
-        type(preconditioner_t), intent(in) :: precond
+        type(preconditioner_t), intent(in), target :: precond
+        type(sparse_operator_t) :: operator
+        type(preconditioner_operator_t) :: preconditioner
 
-        call pcg_solve_operator(sparse_matvec, sparse_apply_precond, b, x, &
-            opts, stats)
-
-    contains
-
-        subroutine sparse_matvec(v_in, v_out)
-            real(dp), intent(in) :: v_in(:)
-            real(dp), intent(out) :: v_out(:)
-
-            call spmv(A_sparse, v_in, v_out)
-        end subroutine sparse_matvec
-
-        subroutine sparse_apply_precond(r_in, z_out)
-            real(dp), intent(in) :: r_in(:)
-            real(dp), intent(out) :: z_out(:)
-
-            call apply_preconditioner(precond, r_in, z_out)
-        end subroutine sparse_apply_precond
+        operator%a => A_sparse
+        preconditioner%m => precond
+        call pcg_solve_operator(operator, preconditioner, b, x, opts, stats)
 
     end subroutine pcg_solve_sparse_impl
 
     subroutine gmres_solve_sparse_impl(A_sparse, b, x, opts, stats, precond)
-        type(sparse_matrix_t), intent(in) :: A_sparse
+        type(sparse_matrix_t), intent(in), target :: A_sparse
         real(dp), intent(in) :: b(:)
         real(dp), intent(inout) :: x(:)
         type(solver_options_t), intent(in) :: opts
         type(solver_stats_t), intent(out) :: stats
-        type(preconditioner_t), intent(in) :: precond
+        type(preconditioner_t), intent(in), target :: precond
 
         real(dp) :: tolerance
-        real(dp), allocatable :: preconditioned_rhs(:), raw_product(:), product(:)
+        real(dp), allocatable :: preconditioned_rhs(:)
         integer :: info, restart
+        type(sparse_operator_t) :: operator
 
         tolerance = opts%tolerance
         if (trim(opts%tolerance_type) == "absolute") then
             tolerance = tolerance/max(norm2(b), 1.0_dp)
         end if
         restart = min(max(opts%restart, 1), opts%max_iterations)
-        allocate(preconditioned_rhs(size(b)), raw_product(size(b)), product(size(b)))
+        allocate(preconditioned_rhs(size(b)))
         call apply_preconditioner(precond, b, preconditioned_rhs)
-        call real_gmres_operator( &
-            sparse_matvec, preconditioned_rhs, x, tolerance, &
+        operator%a => A_sparse
+        operator%m => precond
+        call real_gmres( &
+            operator, preconditioned_rhs, x, tolerance, &
             opts%max_iterations, restart, &
             info, stats%iterations, stats%final_residual)
         stats%converged = info == KRYLOV_OK
         stats%restarts = max(0, (stats%iterations - 1)/restart)
         stats%method_used = "gmres"
-        deallocate(preconditioned_rhs, raw_product, product)
-
-    contains
-
-        subroutine sparse_matvec(v_in, v_out)
-            real(dp), intent(in) :: v_in(:)
-            real(dp), intent(out) :: v_out(:)
-
-            call spmv(A_sparse, v_in, raw_product)
-            call apply_preconditioner(precond, raw_product, product)
-            v_out = product
-        end subroutine sparse_matvec
+        deallocate(preconditioned_rhs)
 
     end subroutine gmres_solve_sparse_impl
 
@@ -367,21 +348,15 @@ contains
 
     ! Conjugate Gradient solver (dense interface)
     subroutine cg_solve(A, b, x, opts, stats)
-        real(dp), intent(in) :: A(:, :), b(:)
+        real(dp), intent(in), target :: A(:, :)
+        real(dp), intent(in) :: b(:)
         real(dp), intent(inout) :: x(:)
         type(solver_options_t), intent(in) :: opts
         type(solver_stats_t), intent(out) :: stats
+        type(dense_operator_t) :: operator
 
-        call cg_solve_operator(dense_matvec, b, x, opts, stats)
-
-    contains
-
-        subroutine dense_matvec(v_in, v_out)
-            real(dp), intent(in) :: v_in(:)
-            real(dp), intent(out) :: v_out(:)
-
-            v_out = matmul(A, v_in)
-        end subroutine dense_matvec
+        operator%a => A
+        call cg_solve_operator(operator, b, x, opts, stats)
 
     end subroutine cg_solve
 
@@ -708,7 +683,7 @@ contains
     end function valid_cg_matrix
 
     subroutine cg_solve_operator(matvec, b, x, opts, stats)
-        procedure(matvec_proc) :: matvec
+        class(real_linear_operator_t), intent(inout) :: matvec
         real(dp), intent(in) :: b(:)
         real(dp), intent(inout) :: x(:)
         type(solver_options_t), intent(in) :: opts
@@ -736,13 +711,13 @@ contains
 
     subroutine initialize_cg_state(matvec, b, x, r, p, Ap, Ax, rr_old, &
             initial_norm, residual_norm)
-        procedure(matvec_proc) :: matvec
+        class(real_linear_operator_t), intent(inout) :: matvec
         real(dp), intent(in) :: b(:)
         real(dp), intent(inout) :: x(:)
         real(dp), intent(out) :: r(:), p(:), Ap(:), Ax(:)
         real(dp), intent(out) :: rr_old, initial_norm, residual_norm
 
-        call matvec(x, Ax)
+        call matvec%apply(x, Ax)
         r = b - Ax
         p = r
         rr_old = dot_product(r, r)
@@ -752,7 +727,7 @@ contains
 
     subroutine cg_iteration_loop(matvec, opts, tolerance, r, p, Ap, x, &
             rr_old, residual_norm, stats)
-        procedure(matvec_proc) :: matvec
+        class(real_linear_operator_t), intent(inout) :: matvec
         type(solver_options_t), intent(in) :: opts
         real(dp), intent(in) :: tolerance
         real(dp), intent(inout) :: r(:), p(:), Ap(:), x(:)
@@ -763,7 +738,7 @@ contains
         integer :: iter
 
         do iter = 1, opts%max_iterations
-            call matvec(p, Ap)
+            call matvec%apply(p, Ap)
             pAp = dot_product(p, Ap)
 
             if (abs(pAp) < 1.0e-14_dp) then
@@ -799,39 +774,28 @@ contains
 
     ! Preconditioned Conjugate Gradient solver (dense interface)
     subroutine pcg_solve(A, b, x, opts, stats)
-        real(dp), intent(in) :: A(:, :), b(:)
+        real(dp), intent(in), target :: A(:, :)
+        real(dp), intent(in) :: b(:)
         real(dp), intent(inout) :: x(:)
         type(solver_options_t), intent(in) :: opts
         type(solver_stats_t), intent(out) :: stats
 
-        type(preconditioner_t) :: precond
+        type(preconditioner_t), target :: precond
+        type(dense_operator_t) :: operator
+        type(preconditioner_operator_t) :: preconditioner
 
         call build_preconditioner(A, precond, opts%preconditioner, opts)
 
-        call pcg_solve_operator(dense_matvec, dense_apply_precond, b, x, &
+        operator%a => A
+        preconditioner%m => precond
+        call pcg_solve_operator(operator, preconditioner, b, x, &
             opts, stats)
-
-    contains
-
-        subroutine dense_matvec(v_in, v_out)
-            real(dp), intent(in) :: v_in(:)
-            real(dp), intent(out) :: v_out(:)
-
-            v_out = matmul(A, v_in)
-        end subroutine dense_matvec
-
-        subroutine dense_apply_precond(r_in, z_out)
-            real(dp), intent(in) :: r_in(:)
-            real(dp), intent(out) :: z_out(:)
-
-            call apply_preconditioner(precond, r_in, z_out)
-        end subroutine dense_apply_precond
 
     end subroutine pcg_solve
 
     subroutine pcg_solve_operator(matvec, apply_precond, b, x, opts, stats)
-        procedure(matvec_proc) :: matvec
-        procedure(precond_proc) :: apply_precond
+        class(real_linear_operator_t), intent(inout) :: matvec
+        class(real_linear_operator_t), intent(inout) :: apply_precond
         real(dp), intent(in) :: b(:)
         real(dp), intent(inout) :: x(:)
         type(solver_options_t), intent(in) :: opts
@@ -859,29 +823,29 @@ contains
 
     subroutine initialize_pcg_state(matvec, apply_precond, b, x, r, z, p, Ap, &
             Ax, rz_old, initial_norm, residual_norm)
-        procedure(matvec_proc) :: matvec
-        procedure(precond_proc) :: apply_precond
+        class(real_linear_operator_t), intent(inout) :: matvec
+        class(real_linear_operator_t), intent(inout) :: apply_precond
         real(dp), intent(in) :: b(:)
         real(dp), intent(inout) :: x(:)
         real(dp), intent(out) :: r(:), z(:), p(:), Ap(:), Ax(:)
         real(dp), intent(out) :: rz_old, initial_norm, residual_norm
         real(dp) :: rr
 
-        call matvec(x, Ax)
+        call matvec%apply(x, Ax)
         r = b - Ax
         rr = dot_product(r, r)
         initial_norm = sqrt(rr)
         residual_norm = initial_norm
 
-        call apply_precond(r, z)
+        call apply_precond%apply(r, z)
         p = z
         rz_old = dot_product(r, z)
     end subroutine initialize_pcg_state
 
     subroutine pcg_iteration_loop(matvec, apply_precond, opts, tolerance, r, &
             z, p, Ap, x, rz_old, residual_norm, stats)
-        procedure(matvec_proc) :: matvec
-        procedure(precond_proc) :: apply_precond
+        class(real_linear_operator_t), intent(inout) :: matvec
+        class(real_linear_operator_t), intent(inout) :: apply_precond
         type(solver_options_t), intent(in) :: opts
         real(dp), intent(in) :: tolerance
         real(dp), intent(inout) :: r(:), z(:), p(:), Ap(:), x(:)
@@ -892,7 +856,7 @@ contains
         integer :: iter
 
         do iter = 1, opts%max_iterations
-            call matvec(p, Ap)
+            call matvec%apply(p, Ap)
             pAp = dot_product(p, Ap)
 
             ! A positive p.Ap remains usable at small residual/RHS scales.
@@ -918,7 +882,7 @@ contains
                 exit
             end if
 
-            call apply_precond(r, z)
+            call apply_precond%apply(r, z)
             rz_new = dot_product(r, z)
             beta = rz_new/rz_old
             p = z + beta*p
@@ -966,36 +930,29 @@ contains
 
     ! GMRES solver with restart
     subroutine gmres_solve(A, b, x, opts, stats)
-        real(dp), intent(in) :: A(:, :), b(:)
+        real(dp), intent(in), target :: A(:, :)
+        real(dp), intent(in) :: b(:)
         real(dp), intent(inout) :: x(:)
         type(solver_options_t), intent(in) :: opts
         type(solver_stats_t), intent(out) :: stats
 
         real(dp) :: tolerance
         integer :: info, restart
+        type(dense_operator_t) :: operator
 
         tolerance = opts%tolerance
         if (trim(opts%tolerance_type) == "absolute") then
             tolerance = tolerance/max(norm2(b), 1.0_dp)
         end if
         restart = min(max(opts%restart, 1), opts%max_iterations)
-        call real_gmres_operator( &
-            apply_matrix, b, x, tolerance, opts%max_iterations, restart, &
+        operator%a => A
+        call real_gmres( &
+            operator, b, x, tolerance, opts%max_iterations, restart, &
             info, stats%iterations, stats%final_residual)
         stats%converged = info == KRYLOV_OK
         stats%restarts = max(0, (stats%iterations - 1)/restart)
 
         stats%method_used = "gmres"
-
-    contains
-
-        subroutine apply_matrix(input, output)
-            real(dp), intent(in) :: input(:)
-            real(dp), intent(out) :: output(:)
-
-            output = matmul(A, input)
-        end subroutine apply_matrix
-
     end subroutine gmres_solve
 
     ! Direct solver using LAPACK
@@ -1499,5 +1456,36 @@ contains
         character(len=32) :: precond_name
         precond_name = "ichol_controlled"
     end function ichol_controlled_preconditioner
+
+
+    subroutine apply_sparse_operator(self, input, output)
+        class(sparse_operator_t), intent(inout) :: self
+        real(dp), intent(in) :: input(:)
+        real(dp), intent(out) :: output(:)
+        real(dp) :: raw(size(input))
+
+        if (associated(self%m)) then
+            call spmv(self%a, input, raw)
+            call apply_preconditioner(self%m, raw, output)
+        else
+            call spmv(self%a, input, output)
+        end if
+    end subroutine apply_sparse_operator
+
+    subroutine apply_dense_operator(self, input, output)
+        class(dense_operator_t), intent(inout) :: self
+        real(dp), intent(in) :: input(:)
+        real(dp), intent(out) :: output(:)
+
+        output = matmul(self%a, input)
+    end subroutine apply_dense_operator
+
+    subroutine apply_preconditioner_operator(self, input, output)
+        class(preconditioner_operator_t), intent(inout) :: self
+        real(dp), intent(in) :: input(:)
+        real(dp), intent(out) :: output(:)
+
+        call apply_preconditioner(self%m, input, output)
+    end subroutine apply_preconditioner_operator
 
 end module fortfem_advanced_solvers
