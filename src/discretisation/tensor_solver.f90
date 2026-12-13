@@ -313,6 +313,8 @@ contains
         real(dp), intent(inout) :: coarse(:), fine(:)
         logical, intent(in) :: restrict
         integer :: nf(3), nc(3), ws, e, a, id, colour, ce
+        real(dp), allocatable :: u(:), v(:), t1(:), t2(:), b(:, :)
+        real(dp) :: identity(1, 1)
         if (mg%level(l)%algebraic) then
             call csr_transfer(mg%level(l), restrict, coarse, fine)
             if (restrict) then
@@ -329,55 +331,51 @@ contains
         else
             fine = 0
         end if
-        !$omp parallel default(shared) private(e,a,id,colour,ce)
-        block
-            real(dp), allocatable :: u(:), v(:), t1(:), t2(:), b(:, :)
-            real(dp) :: identity(1, 1)
-            allocate (u(ws), v(ws), t1(ws), t2(ws))
-            identity = 1
-            if (restrict) then
-                b = transpose(mg%level(l)%interpolation)
-            else
-                b = mg%level(l)%interpolation
-            end if
-            do colour = 1, mg%level(l + 1)%op%ncolours
-                !$omp do schedule(static)
-                do ce = mg%level(l + 1)%op%colour_ptr(colour), &
-                    mg%level(l + 1)%op%colour_ptr(colour + 1) - 1
-                    e = mg%level(l + 1)%op%colour_cells(ce)
-                    if (restrict) then
-                        u = 0
-                        do a = 1, product(nf)
-                            id = mg%level(l)%op%mesh%dof(a, e)
-                            if (mg%level(l)%owner(id) /= e) cycle
-                            if (mg%level(l)%op%mesh%boundary(id)) cycle
-                            u(a) = fine(id)
-                        end do
-                        if (mg%level(l)%op%mesh%dim == 2) then
-                            call tensor_contract(nf, nc, b, b, identity, u, v, t1, t2)
-                        else
-                            call tensor_contract(nf, nc, b, b, b, u, v, t1, t2)
-                        end if
-                        do a = 1, product(nc)
-                            id = mg%level(l + 1)%op%mesh%dof(a, e)
-                            coarse(id) = coarse(id) + v(a)
-                        end do
+        !$omp parallel default(shared) private(e,a,id,colour,ce) private(u,v,t1,t2,b,identity)
+        allocate (u(ws), v(ws), t1(ws), t2(ws))
+        identity = 1
+        if (restrict) then
+            b = transpose(mg%level(l)%interpolation)
+        else
+            b = mg%level(l)%interpolation
+        end if
+        do colour = 1, mg%level(l + 1)%op%ncolours
+            !$omp do schedule(static)
+            do ce = mg%level(l + 1)%op%colour_ptr(colour), &
+                mg%level(l + 1)%op%colour_ptr(colour + 1) - 1
+                e = mg%level(l + 1)%op%colour_cells(ce)
+                if (restrict) then
+                    u = 0
+                    do a = 1, product(nf)
+                        id = mg%level(l)%op%mesh%dof(a, e)
+                        if (mg%level(l)%owner(id) /= e) cycle
+                        if (mg%level(l)%op%mesh%boundary(id)) cycle
+                        u(a) = fine(id)
+                    end do
+                    if (mg%level(l)%op%mesh%dim == 2) then
+                        call tensor_contract(nf, nc, b, b, identity, u, v, t1, t2)
                     else
-                        u(1:product(nc)) = coarse(mg%level(l + 1)%op%mesh%dof(:, e))
-                        if (mg%level(l)%op%mesh%dim == 2) then
-                            call tensor_contract(nc, nf, b, b, identity, u, v, t1, t2)
-                        else
-                            call tensor_contract(nc, nf, b, b, b, u, v, t1, t2)
-                        end if
-                        do a = 1, product(nf)
-                            id = mg%level(l)%op%mesh%dof(a, e)
-                            if (mg%level(l)%owner(id) == e) fine(id) = v(a)
-                        end do
+                        call tensor_contract(nf, nc, b, b, b, u, v, t1, t2)
                     end if
-                end do
-                !$omp end do
+                    do a = 1, product(nc)
+                        id = mg%level(l + 1)%op%mesh%dof(a, e)
+                        coarse(id) = coarse(id) + v(a)
+                    end do
+                else
+                    u(1:product(nc)) = coarse(mg%level(l + 1)%op%mesh%dof(:, e))
+                    if (mg%level(l)%op%mesh%dim == 2) then
+                        call tensor_contract(nc, nf, b, b, identity, u, v, t1, t2)
+                    else
+                        call tensor_contract(nc, nf, b, b, b, u, v, t1, t2)
+                    end if
+                    do a = 1, product(nf)
+                        id = mg%level(l)%op%mesh%dof(a, e)
+                        if (mg%level(l)%owner(id) == e) fine(id) = v(a)
+                    end do
+                end if
             end do
-        end block
+            !$omp end do
+        end do
         !$omp end parallel
         if (restrict) then
             where (mg%level(l + 1)%op%mesh%boundary) coarse = 0
