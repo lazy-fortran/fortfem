@@ -210,6 +210,12 @@ contains
         type(panel_points_t) :: pts
         real(dp), allocatable :: centre(:, :), diameter(:), fan_x(:), fan_w(:)
         integer :: nq, nl, np, nt, nf, i, k, errors
+        real(dp), allocatable :: vloc(:, :), kloc(:, :), kself(:, :), wloc(:, :)
+        real(dp), allocatable :: vs(:), ks(:), ws(:, :), ct(:, :)
+        real(dp) :: k0, wt
+        integer, allocatable :: rows(:), cols(:)
+        integer :: j, t, a, b, local
+        logical :: near
         status = 1
         if (space%npanel < 4 .or. space%ntrace < 1) return
         if (options%near_factor < 0) return
@@ -254,72 +260,65 @@ contains
             end do
         end do
         errors = 0
-        !$omp parallel default(shared) reduction(+:errors)
-        block
-            real(dp), allocatable :: vloc(:, :), kloc(:, :), kself(:, :), wloc(:, :)
-            real(dp), allocatable :: vs(:), ks(:), ws(:, :), ct(:, :)
-            real(dp) :: k0, wt
-            integer, allocatable :: rows(:), cols(:)
-            integer :: j, t, a, b, local
-            logical :: near
-            allocate (vloc(nf, nf), kloc(nf, nt), kself(nf, nt), wloc(nt, nt), &
-                      vs(nf), ks(nt), ws(3, nt), ct(3, nt), rows(nf), cols(nf))
-            !$omp do schedule(dynamic, 1)
-            do i = 1, np
-                rows = [(nf*(i - 1) + a, a=1, nf)]
-                do j = 1, np
-                    near = norm2(centre(:, i) - centre(:, j)) < &
-                           options%near_factor*(diameter(i) + diameter(j))
-                    vloc = 0
-                    kloc = 0
-                    kself = 0
-                    wloc = 0
-                    do t = 1, rule%n
-                        if (near) then
-                            call source_fan(surface, space, j, pts%x(:, t, i), &
-                                            rule%uv(:, t), i == j, fan_x, fan_w, &
-                                            vs, ks, k0, ws, local)
-                            if (local /= 0) errors = errors + 1
-                        else
-                            call source_regular(rule, pts, j, pts%x(:, t, i), &
-                                                vs, ks, k0, ws)
-                        end if
-                        wt = rule%w(t)*pts%jacobian(t, i)
-                        do a = 1, nt
-                            ct(:, a) = pts%b(:, t, i)*rule%du(a, t) - &
-                                       pts%a(:, t, i)*rule%dv(a, t)
-                        end do
-                        do b = 1, nf
-                            vloc(:, b) = vloc(:, b) + wt*rule%psi(:, t)*vs(b)
-                        end do
-                        do b = 1, nt
-                            kloc(:, b) = kloc(:, b) + wt*rule%psi(:, t)*ks(b)
-                            kself(:, b) = kself(:, b) + &
-                                          wt*k0*rule%psi(:, t)*rule%phi(b, t)
-                            do a = 1, nt
-                                wloc(a, b) = wloc(a, b) + rule%w(t)* &
-                                             dot_product(ct(:, a), ws(:, b))
-                            end do
-                        end do
+        !$omp parallel default(shared) reduction(+:errors) &
+        !$omp private(vloc,kloc,kself,wloc,vs,ks,ws,ct,k0,wt,rows,cols,j,t,a,b,local,near)
+        allocate (vloc(nf, nf), kloc(nf, nt), kself(nf, nt), wloc(nt, nt), &
+                  vs(nf), ks(nt), ws(3, nt), ct(3, nt), rows(nf), cols(nf))
+        !$omp do schedule(dynamic, 1)
+        do i = 1, np
+            rows = [(nf*(i - 1) + a, a=1, nf)]
+            do j = 1, np
+                near = norm2(centre(:, i) - centre(:, j)) < &
+                       options%near_factor*(diameter(i) + diameter(j))
+                vloc = 0
+                kloc = 0
+                kself = 0
+                wloc = 0
+                do t = 1, rule%n
+                    if (near) then
+                        call source_fan(surface, space, j, pts%x(:, t, i), &
+                                        rule%uv(:, t), i == j, fan_x, fan_w, &
+                                        vs, ks, k0, ws, local)
+                        if (local /= 0) errors = errors + 1
+                    else
+                        call source_regular(rule, pts, j, pts%x(:, t, i), &
+                                            vs, ks, k0, ws)
+                    end if
+                    wt = rule%w(t)*pts%jacobian(t, i)
+                    do a = 1, nt
+                        ct(:, a) = pts%b(:, t, i)*rule%du(a, t) - &
+                                   pts%a(:, t, i)*rule%dv(a, t)
                     end do
-                    cols = [(nf*(j - 1) + a, a=1, nf)]
-                    op%v(rows, cols) = op%v(rows, cols) + vloc
-                    op%k(rows, space%trace_dofs(:, j)) = &
-                        op%k(rows, space%trace_dofs(:, j)) + kloc
-                    op%k(rows, space%trace_dofs(:, i)) = &
-                        op%k(rows, space%trace_dofs(:, i)) - kself
+                    do b = 1, nf
+                        vloc(:, b) = vloc(:, b) + wt*rule%psi(:, t)*vs(b)
+                    end do
                     do b = 1, nt
+                        kloc(:, b) = kloc(:, b) + wt*rule%psi(:, t)*ks(b)
+                        kself(:, b) = kself(:, b) + &
+                                      wt*k0*rule%psi(:, t)*rule%phi(b, t)
                         do a = 1, nt
-                            !$omp atomic update
-                            op%w(space%trace_dofs(a, i), space%trace_dofs(b, j)) = &
-                                op%w(space%trace_dofs(a, i), &
-                                     space%trace_dofs(b, j)) + wloc(a, b)
+                            wloc(a, b) = wloc(a, b) + rule%w(t)* &
+                                         dot_product(ct(:, a), ws(:, b))
                         end do
                     end do
                 end do
+                cols = [(nf*(j - 1) + a, a=1, nf)]
+                op%v(rows, cols) = op%v(rows, cols) + vloc
+                op%k(rows, space%trace_dofs(:, j)) = &
+                    op%k(rows, space%trace_dofs(:, j)) + kloc
+                op%k(rows, space%trace_dofs(:, i)) = &
+                    op%k(rows, space%trace_dofs(:, i)) - kself
+                do b = 1, nt
+                    do a = 1, nt
+                        !$omp atomic update
+                        op%w(space%trace_dofs(a, i), space%trace_dofs(b, j)) = &
+                            op%w(space%trace_dofs(a, i), &
+                                 space%trace_dofs(b, j)) + wloc(a, b)
+                    end do
+                end do
             end do
-            !$omp end do
-        end block
+        end do
+        !$omp end do
         !$omp end parallel
         if (errors /= 0) return
         op%k = op%k - 0.5_dp*op%mass
