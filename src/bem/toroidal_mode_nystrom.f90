@@ -333,7 +333,7 @@ contains
             do j = 1, nt
                 do i = 1, nt
                     if (i == j) then
-                        sv = self_vars(i)
+                        sv = self_vars(i, nt)
                         do a = 1, 5
                             ge(sv(a)) = ge(sv(a)) + lam(i)*mu(i)*gself(a, i)
                         end do
@@ -347,7 +347,7 @@ contains
                         end if
                         cycle
                     end if
-                    pv = pair_vars(i, j)
+                    pv = pair_vars(i, j, nt)
                     do a = 1, 6
                         ge(pv(a)) = ge(pv(a)) + lam(i)*mu(j)*gp(a, i, j)
                     end do
@@ -374,10 +374,10 @@ contains
             do i = 1, nt
                 do j = 1, nt
                     if (i == j) then
-                        sv = self_vars(i)
+                        sv = self_vars(i, nt)
                         je(i, sv) = je(i, sv) + mu(i)*gself(:, i)
                     else
-                        pv = pair_vars(i, j)
+                        pv = pair_vars(i, j, nt)
                         do a = 1, 6
                             je(i, pv(a)) = je(i, pv(a)) + mu(j)*gp(a, i, j)
                         end do
@@ -394,10 +394,10 @@ contains
             do j = 1, nt
                 do i = 1, nt
                     if (i == j) then
-                        sv = self_vars(j)
+                        sv = self_vars(j, nt)
                         je(j, sv) = je(j, sv) + lam(j)*gself(:, j)
                     else
-                        pv = pair_vars(i, j)
+                        pv = pair_vars(i, j, nt)
                         do a = 1, 6
                             je(j, pv(a)) = je(j, pv(a)) + lam(i)*gp(a, i, j)
                         end do
@@ -408,20 +408,23 @@ contains
             jac_left = reshape(matmul(je, m), [nt, 2, nt])
         end if
         status = TMNYS_OK
-    contains
-        pure function pair_vars(ii, jj) result(idx)
-            ! (xr, xz) at ii, (yr, yz) and (tr, tz) at jj
-            integer, intent(in) :: ii, jj
-            integer :: idx(6)
-            idx = [2*ii - 1, 2*ii, 2*jj - 1, 2*jj, 2*nt + 2*jj - 1, 2*nt + 2*jj]
-        end function
-        pure function self_vars(ii) result(idx)
-            ! xr, (tr, tz) and (sr, sz) at ii
-            integer, intent(in) :: ii
-            integer :: idx(5)
-            idx = [2*ii - 1, 2*nt + 2*ii - 1, 2*nt + 2*ii, 4*nt + 2*ii - 1, 4*nt + 2*ii]
-        end function
     end subroutine
+
+    ! Module procedures, not internal ones: nvfortran 26.3 emits invalid IR for
+    ! host-associated internal functions called inside these OpenMP loops.
+    pure function pair_vars(ii, jj, nt) result(idx)
+        ! (xr, xz) at ii, (yr, yz) and (tr, tz) at jj
+        integer, intent(in) :: ii, jj, nt
+        integer :: idx(6)
+        idx = [2*ii - 1, 2*ii, 2*jj - 1, 2*jj, 2*nt + 2*jj - 1, 2*nt + 2*jj]
+    end function
+
+    pure function self_vars(ii, nt) result(idx)
+        ! xr, (tr, tz) and (sr, sz) at ii
+        integer, intent(in) :: ii, nt
+        integer :: idx(5)
+        idx = [2*ii - 1, 2*nt + 2*ii - 1, 2*nt + 2*ii, 4*nt + 2*ii - 1, 4*nt + 2*ii]
+    end function
 
     pure integer function sym_index(a, b)
         ! position of the Hessian entry (a, b) in the generated upper triangle
