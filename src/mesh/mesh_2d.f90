@@ -3,6 +3,12 @@ module fortfem_mesh_2d
     implicit none
     private
 
+    ! Helper type for sparse connectivity
+    type :: sparse_int_list_t
+        integer :: n = 0
+        integer, allocatable :: items(:)
+    end type sparse_int_list_t
+
     type, public :: mesh_2d_t
         ! Vertices
         integer :: n_vertices = 0
@@ -79,11 +85,6 @@ module fortfem_mesh_2d
         procedure :: build_mixed_connectivity
     end type mesh_2d_t
 
-    ! Helper type for sparse connectivity
-    type :: sparse_int_list_t
-        integer :: n = 0
-        integer, allocatable :: items(:)
-    end type sparse_int_list_t
 
 contains
 
