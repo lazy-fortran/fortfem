@@ -193,6 +193,30 @@ contains
     end subroutine trig_source
 end module meridian_fourier_test_coefficients
 
+module meridian_fourier_scalar_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use fortfem_kinds, only: dp
+    implicit none
+
+contains
+
+    subroutine g_cos(x, w)
+        real(dp), intent(in) :: x(2)
+        complex(dp), intent(out) :: w(3)
+        w = 0.0_dp
+        w(1) = exp(x(1) - 3.0_dp)
+    end subroutine g_cos
+
+    subroutine h_sin(x, w)
+        real(dp), intent(in) :: x(2)
+        complex(dp), intent(out) :: w(3)
+        w = 0.0_dp
+        w(1) = x(2)**3
+    end subroutine h_sin
+
+end module meridian_fourier_scalar_callbacks
+
 program test_meridian_fourier_scalar
     !! Real Fourier extension of the meridional V0 space:
     !!  - with K = I the mode blocks equal the per-n Dirichlet forms
@@ -221,6 +245,7 @@ program test_meridian_fourier_scalar
     use meridian_fourier_test_coefficients, only: identity_t, helical_t, &
         polynomial_source_t, trig_source_t, exact_u, helical_direction_t, &
         ellipse_t, ellipse_source_t, ellipse_psi
+    use meridian_fourier_scalar_callbacks, only: g_cos, h_sin
     implicit none
 
     real(dp), parameter :: pi = acos(-1.0_dp)
@@ -404,19 +429,7 @@ contains
         call check_condition(c, d)
     end subroutine record
 
-    subroutine g_cos(x, w)
-        real(dp), intent(in) :: x(2)
-        complex(dp), intent(out) :: w(3)
-        w = 0.0_dp
-        w(1) = exp(x(1) - 3.0_dp)
-    end subroutine g_cos
 
-    subroutine h_sin(x, w)
-        real(dp), intent(in) :: x(2)
-        complex(dp), intent(out) :: w(3)
-        w = 0.0_dp
-        w(1) = x(2)**3
-    end subroutine h_sin
 
     real(dp) function component(x, n, part) result(c)
         !! Fourier component of exact_u at x by an exact DFT.

@@ -1,3 +1,81 @@
+module meridian_cylinder_chart_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use fortnum_special_bessel, only: bessel_in, bessel_kn
+    use fortfem_kinds, only: dp
+    implicit none
+    real(dp) :: vc = 0.0_dp
+    real(dp) :: vk = 1.0_dp
+    integer :: vm = 1
+
+contains
+
+    subroutine disc_map(p, x)
+        real(dp), intent(in) :: p(2)
+        real(dp), intent(out) :: x(2)
+
+        x = [p(1)*cos(p(2)), p(1)*sin(p(2))]
+    end subroutine disc_map
+
+    subroutine fun_psi(x, v)
+        real(dp), intent(in) :: x(2)
+        complex(dp), intent(out) :: v(3)
+        v = (0.0_dp, 0.0_dp)
+        call psi_value(x, v(1))
+    end subroutine fun_psi
+
+    subroutine fun_bvac(x, v)
+        !! B = grad psi in the slots (x, phi, y): (psi_x, i k psi, psi_y).
+        real(dp), intent(in) :: x(2)
+        complex(dp), intent(out) :: v(3)
+        real(dp) :: r, th, f, df
+        complex(dp) :: e, im
+
+        r = hypot(x(1), x(2))
+        th = atan2(x(2), x(1))
+        call radial_profile(r, f, df)
+        e = exp(cmplx(0.0_dp, real(vm, dp)*th, dp))
+        im = cmplx(0.0_dp, real(vm, dp), dp)
+        v(1) = e*(df*cos(th) - im*f*sin(th)/r)
+        v(3) = e*(df*sin(th) + im*f*cos(th)/r)
+        v(2) = cmplx(0.0_dp, vk, dp)*f*e
+    end subroutine fun_bvac
+
+    subroutine psi_value(x, psi)
+        real(dp), intent(in) :: x(2)
+        complex(dp), intent(out) :: psi
+        real(dp) :: r, th, f, df
+
+        r = hypot(x(1), x(2))
+        th = atan2(x(2), x(1))
+        call radial_profile(r, f, df)
+        psi = f*exp(cmplx(0.0_dp, real(vm, dp)*th, dp))
+    end subroutine psi_value
+
+    subroutine radial_profile(r, f, df)
+        !! F(r) = I_m(k r) + c K_m(k r) and F'(r).
+        real(dp), intent(in) :: r
+        real(dp), intent(out) :: f, df
+        real(dp) :: x
+
+        x = vk*r
+        if (vk == 0.0_dp) then
+            ! k = 0: the 2D harmonic functions r^m and r^-m (m >= 1).
+            f = r**vm + vc*r**(-vm)
+            df = real(vm, dp)*(r**(vm - 1) - vc*r**(-vm - 1))
+            return
+        end if
+        f = bessel_in(vm, x) + vc*bessel_kn(vm, x)
+        if (vm == 0) then
+            df = vk*(bessel_in(1, x) - vc*bessel_kn(1, x))
+        else
+            df = 0.5_dp*vk*(bessel_in(vm - 1, x) + bessel_in(vm + 1, x) &
+                - vc*(bessel_kn(vm - 1, x) + bessel_kn(vm + 1, x)))
+        end if
+    end subroutine radial_profile
+
+end module meridian_cylinder_chart_callbacks
+
 program test_meridian_cylinder_chart
     !! Periodic-cylinder chart of the per-n FEEC complex (cylinder_r0 > 0):
     !! a straight cylinder of axial period 2 pi R0 with the cross-section
@@ -31,13 +109,12 @@ program test_meridian_cylinder_chart
     use fortsparse, only: csc_matvec, csc_z_t
     use meridian_test_fields, only: solve_z, zero_rows
     use meridian_test_meshes, only: make_annulus_mesh
+    use meridian_cylinder_chart_callbacks, only: disc_map, fun_bvac, fun_psi, vm, vk, psi_value, vc
     implicit none
 
     real(dp), parameter :: pi = acos(-1.0_dp)
     real(dp), parameter :: ra = 0.5_dp, rb = 1.0_dp
     ! Mode of the analytic vacuum field (module-level for the callbacks).
-    integer :: vm = 1
-    real(dp) :: vk = 1.0_dp, vc = 0.0_dp
     logical :: all_passed
 
     all_passed = .true.
@@ -65,12 +142,6 @@ contains
     ! Disc mesh containing the axis
     ! ------------------------------------------------------------------
 
-    subroutine disc_map(p, x)
-        real(dp), intent(in) :: p(2)
-        real(dp), intent(out) :: x(2)
-
-        x = [p(1)*cos(p(2)), p(1)*sin(p(2))]
-    end subroutine disc_map
 
     subroutine make_disc_mesh(nr, nth, radius, geo, mm)
         !! Disc of the given radius: a centre vertex, nr rings, nth sectors.
@@ -252,62 +323,9 @@ contains
     ! Analytic vacuum field in an annulus
     ! ------------------------------------------------------------------
 
-    subroutine radial_profile(r, f, df)
-        !! F(r) = I_m(k r) + c K_m(k r) and F'(r).
-        real(dp), intent(in) :: r
-        real(dp), intent(out) :: f, df
-        real(dp) :: x
 
-        x = vk*r
-        if (vk == 0.0_dp) then
-            ! k = 0: the 2D harmonic functions r^m and r^-m (m >= 1).
-            f = r**vm + vc*r**(-vm)
-            df = real(vm, dp)*(r**(vm - 1) - vc*r**(-vm - 1))
-            return
-        end if
-        f = bessel_in(vm, x) + vc*bessel_kn(vm, x)
-        if (vm == 0) then
-            df = vk*(bessel_in(1, x) - vc*bessel_kn(1, x))
-        else
-            df = 0.5_dp*vk*(bessel_in(vm - 1, x) + bessel_in(vm + 1, x) &
-                - vc*(bessel_kn(vm - 1, x) + bessel_kn(vm + 1, x)))
-        end if
-    end subroutine radial_profile
 
-    subroutine psi_value(x, psi)
-        real(dp), intent(in) :: x(2)
-        complex(dp), intent(out) :: psi
-        real(dp) :: r, th, f, df
 
-        r = hypot(x(1), x(2))
-        th = atan2(x(2), x(1))
-        call radial_profile(r, f, df)
-        psi = f*exp(cmplx(0.0_dp, real(vm, dp)*th, dp))
-    end subroutine psi_value
-
-    subroutine fun_psi(x, v)
-        real(dp), intent(in) :: x(2)
-        complex(dp), intent(out) :: v(3)
-        v = (0.0_dp, 0.0_dp)
-        call psi_value(x, v(1))
-    end subroutine fun_psi
-
-    subroutine fun_bvac(x, v)
-        !! B = grad psi in the slots (x, phi, y): (psi_x, i k psi, psi_y).
-        real(dp), intent(in) :: x(2)
-        complex(dp), intent(out) :: v(3)
-        real(dp) :: r, th, f, df
-        complex(dp) :: e, im
-
-        r = hypot(x(1), x(2))
-        th = atan2(x(2), x(1))
-        call radial_profile(r, f, df)
-        e = exp(cmplx(0.0_dp, real(vm, dp)*th, dp))
-        im = cmplx(0.0_dp, real(vm, dp), dp)
-        v(1) = e*(df*cos(th) - im*f*sin(th)/r)
-        v(3) = e*(df*sin(th) + im*f*cos(th)/r)
-        v(2) = cmplx(0.0_dp, vk, dp)*f*e
-    end subroutine fun_bvac
 
     subroutine solve_vacuum(fs, n, e_pot, e_b)
         !! Dirichlet problem grad_n^H M_1 grad_n u = 0, u = psi on the walls.

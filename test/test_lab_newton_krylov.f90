@@ -101,6 +101,27 @@ contains
     end subroutine
 end module
 
+module lab_newton_krylov_callbacks
+    ! Module procedures, not internal ones: Flang passes internal procedures through
+    ! stack trampolines, which macOS on arm64 cannot execute.
+    use, intrinsic :: iso_fortran_env, only: dp => real64
+    implicit none
+
+contains
+
+    subroutine reaction_coefficient(x, k, c)
+        real(dp), intent(in) :: x(:)
+        real(dp), intent(out) :: k(:, :), c
+        integer :: i
+        k = 0
+        do i = 1, size(k, 1)
+            k(i, i) = 1
+        end do
+        c = 1 + sum(x*x)
+    end subroutine
+
+end module lab_newton_krylov_callbacks
+
 program test_lab_newton_krylov
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use test_lab_newton_krylov_problem, only: cubic_system_t, exact, &
@@ -121,6 +142,7 @@ program test_lab_newton_krylov
     use fortfem_tensor_points, only: tensor_locator_t, build_tensor_locator, &
                                      locate_tensor_point, evaluate_tensor_point, &
                                      tensor_field_extremum
+    use lab_newton_krylov_callbacks, only: reaction_coefficient
     implicit none
     integer :: failures, p, k
     real(dp) :: errors(3)
@@ -188,16 +210,6 @@ contains
                     'mixed-line field load matches reaction operator')
     end subroutine
 
-    subroutine reaction_coefficient(x, k, c)
-        real(dp), intent(in) :: x(:)
-        real(dp), intent(out) :: k(:, :), c
-        integer :: i
-        k = 0
-        do i = 1, size(k, 1)
-            k(i, i) = 1
-        end do
-        c = 1 + sum(x*x)
-    end subroutine
 
     subroutine expect(condition, label)
         logical, intent(in) :: condition
