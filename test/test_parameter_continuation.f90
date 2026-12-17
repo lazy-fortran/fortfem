@@ -1,3 +1,54 @@
+module parameter_continuation_test_stage
+    !! The stage of the test as an object that carries kmax and counts its
+    !! solves.
+    use fortfem_kinds, only: dp
+    use fortfem_parameter_continuation, only: continuation_stage_t
+    implicit none
+    private
+    public :: atan_stage_t, atan_newton
+
+    type, extends(continuation_stage_t) :: atan_stage_t
+        real(dp) :: kmax = 1
+        integer :: calls = 0
+    contains
+        procedure :: solve => atan_stage_solve
+    end type atan_stage_t
+
+contains
+
+    subroutine atan_stage_solve(self, s, x, steps, status)
+        class(atan_stage_t), intent(inout) :: self
+        real(dp), intent(in) :: s
+        real(dp), intent(inout) :: x(:)
+        integer, intent(out) :: steps, status
+
+        self%calls = self%calls + 1
+        call atan_newton(self%kmax, s, x, steps, status)
+    end subroutine atan_stage_solve
+
+    subroutine atan_newton(kmax, s, y, newton_steps, stage_status)
+        !! Undamped Newton on atan(K (y - c)) = 0, at most 30 steps.
+        real(dp), intent(in) :: kmax, s
+        real(dp), intent(inout) :: y(:)
+        integer, intent(out) :: newton_steps, stage_status
+        real(dp) :: k, c, t
+
+        k = kmax**s
+        c = 1 + s
+        stage_status = 1
+        do newton_steps = 0, 30
+            t = k*(y(1) - c)
+            if (.not. abs(t) < 1.0e6_dp) return
+            if (abs(atan(t)) < 1.0e-14_dp) then
+                stage_status = 0
+                return
+            end if
+            y(1) = y(1) - atan(t)*(1 + t**2)/k
+        end do
+    end subroutine atan_newton
+
+end module parameter_continuation_test_stage
+
 program test_parameter_continuation
     !! fortfem_parameter_continuation on a scalar family whose Newton basin
     !! shrinks with the parameter: atan(K(s) (x - c(s))) = 0, c(s) = 1 + s,
@@ -14,6 +65,8 @@ program test_parameter_continuation
     !! 4. try_target_first: one stage when the start is in the basin of the
     !!    target.
     !! 5. Invalid options are refused.
+    !! 6. A stage object gives the same states and report as the procedure.
+    use parameter_continuation_test_stage, only: atan_stage_t, atan_newton
     use check, only: check_condition, check_summary
     use fortfem_kinds, only: dp
     use fortfem_parameter_continuation, only: continuation_options_t, &
@@ -25,6 +78,9 @@ program test_parameter_continuation
     type(continuation_report_t) :: report
     real(dp) :: x(1), first
     integer :: status, steps
+    type(atan_stage_t) :: object
+    type(continuation_report_t) :: object_report
+    integer :: object_status
 
     ! 1
     kmax = 10.0_dp**1.5_dp
@@ -78,29 +134,32 @@ program test_parameter_continuation
     options%min_step = 0.0_dp
     call continuation_run(stage, x, options, report, status)
     call check_condition(status == CONTINUATION_BAD_INPUT, "a zero smallest step is refused")
+    options%min_step = 1.0_dp/64
+
+    ! 6
+    kmax = 10.0_dp**1.5_dp
+    object%kmax = kmax
+    x = 1.9_dp
+    call continuation_run(stage, x, options, report, status)
+    first = x(1)
+    x = 1.9_dp
+    call continuation_run(object, x, options, object_report, object_status)
+    call check_condition(object_status == status .and. x(1) == first .and. &
+        object_report%stages == report%stages .and. &
+        object_report%failed_stages == report%failed_stages .and. &
+        object_report%total_steps == report%total_steps .and. &
+        object_report%reached == report%reached .and. &
+        object%calls == report%stages, "a stage object: the same path as the procedure")
     call check_summary("Parameter continuation")
 
 contains
 
     subroutine stage(s, y, newton_steps, stage_status)
-        !! Undamped Newton on atan(K (y - c)) = 0, at most 30 steps.
         real(dp), intent(in) :: s
         real(dp), intent(inout) :: y(:)
         integer, intent(out) :: newton_steps, stage_status
-        real(dp) :: k, c, t
 
-        k = kmax**s
-        c = 1 + s
-        stage_status = 1
-        do newton_steps = 0, 30
-            t = k*(y(1) - c)
-            if (.not. abs(t) < 1.0e6_dp) return
-            if (abs(atan(t)) < 1.0e-14_dp) then
-                stage_status = 0
-                return
-            end if
-            y(1) = y(1) - atan(t)*(1 + t**2)/k
-        end do
+        call atan_newton(kmax, s, y, newton_steps, stage_status)
     end subroutine stage
 
 end program test_parameter_continuation

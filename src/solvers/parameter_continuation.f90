@@ -47,14 +47,63 @@ module fortfem_parameter_continuation
         end subroutine continuation_stage
     end interface
 
+    !> A stage as an object, for callers whose problem carries data: an
+    !! internal procedure as argument would need a trampoline.
+    type, abstract, public :: continuation_stage_t
+    contains
+        procedure(continuation_stage_solve), deferred :: solve
+    end type continuation_stage_t
+    abstract interface
+        subroutine continuation_stage_solve(self, s, x, steps, status)
+            !! As continuation_stage.
+            import :: dp, continuation_stage_t
+            class(continuation_stage_t), intent(inout) :: self
+            real(dp), intent(in) :: s
+            real(dp), intent(inout) :: x(:)
+            integer, intent(out) :: steps, status
+        end subroutine continuation_stage_solve
+    end interface
+
+    type, extends(continuation_stage_t) :: continuation_stage_adapter_t
+        procedure(continuation_stage), pointer, nopass :: callback => null()
+    contains
+        procedure :: solve => continuation_stage_adapter_solve
+    end type continuation_stage_adapter_t
+
+    interface continuation_run
+        module procedure continuation_run_object, continuation_run_procedure
+    end interface continuation_run
+
     public :: continuation_stage, continuation_run
 
 contains
 
-    subroutine continuation_run(stage, x, options, report, status)
+    subroutine continuation_run_procedure(stage, x, options, report, status)
+        !! continuation_run with the stage as a procedure.
+        procedure(continuation_stage) :: stage
+        real(dp), intent(inout) :: x(:)
+        type(continuation_options_t), intent(in) :: options
+        type(continuation_report_t), intent(out) :: report
+        integer, intent(out) :: status
+        type(continuation_stage_adapter_t) :: object
+
+        object%callback => stage
+        call continuation_run_object(object, x, options, report, status)
+    end subroutine continuation_run_procedure
+
+    subroutine continuation_stage_adapter_solve(self, s, x, steps, status)
+        class(continuation_stage_adapter_t), intent(inout) :: self
+        real(dp), intent(in) :: s
+        real(dp), intent(inout) :: x(:)
+        integer, intent(out) :: steps, status
+
+        call self%callback(s, x, steps, status)
+    end subroutine continuation_stage_adapter_solve
+
+    subroutine continuation_run_object(stage, x, options, report, status)
         !! From x to the solution of P(1); on failure x is the last
         !! converged state (the start when none converged).
-        procedure(continuation_stage) :: stage
+        class(continuation_stage_t), intent(inout) :: stage
         real(dp), intent(inout) :: x(:)
         type(continuation_options_t), intent(in) :: options
         type(continuation_report_t), intent(out) :: report
@@ -99,7 +148,7 @@ contains
 
             xs = x
             steps = 0
-            call stage(at, xs, steps, st)
+            call stage%solve(at, xs, steps, st)
             report%stages = report%stages + 1
             report%total_steps = report%total_steps + steps
             if (st == 0) then
@@ -109,6 +158,6 @@ contains
                 report%failed_stages = report%failed_stages + 1
             end if
         end subroutine attempt
-    end subroutine continuation_run
+    end subroutine continuation_run_object
 
 end module fortfem_parameter_continuation

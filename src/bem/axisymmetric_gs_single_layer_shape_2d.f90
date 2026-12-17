@@ -95,6 +95,33 @@ module fortfem_gs_single_layer_shape_2d
         end subroutine gs_sl_field
     end interface
 
+    !> The field as an object, for callers whose field carries data: an
+    !! internal procedure as argument would need a trampoline.  evaluate is
+    !! called from an OpenMP parallel loop.
+    type, abstract, public :: gs_sl_field_t
+    contains
+        procedure(gs_sl_field_evaluate), deferred :: evaluate
+    end type gs_sl_field_t
+    abstract interface
+        subroutine gs_sl_field_evaluate(self, x, value, gradient, hessian)
+            !! As gs_sl_field.
+            import :: dp, gs_sl_field_t
+            class(gs_sl_field_t), intent(in) :: self
+            real(dp), intent(in) :: x(2)
+            real(dp), intent(out) :: value, gradient(2), hessian(3)
+        end subroutine gs_sl_field_evaluate
+    end interface
+
+    type, extends(gs_sl_field_t) :: gs_sl_field_adapter_t
+        procedure(gs_sl_field), pointer, nopass :: callback => null()
+    contains
+        procedure :: evaluate => gs_sl_field_adapter_evaluate
+    end type gs_sl_field_adapter_t
+
+    interface gs_sl_load
+        module procedure gs_sl_load_object, gs_sl_load_procedure
+    end interface gs_sl_load
+
     public :: gs_sl_field
     public :: gs_sl_curve_create, gs_sl_plan_create
     public :: gs_sl_node, gs_sl_point
@@ -467,14 +494,38 @@ contains
         call move_alloc(rules, plan%sep_rule)
     end subroutine tabulate_separated
 
-    subroutine gs_sl_load(curve, flux_degree, field, g, weights, dg, gradient, &
-            hessian)
+    subroutine gs_sl_load_procedure(curve, flux_degree, field, g, weights, dg, &
+            gradient, hessian)
+        !! gs_sl_load with the field as a procedure.
+        type(gs_sl_curve_t), intent(in) :: curve
+        integer, intent(in) :: flux_degree
+        procedure(gs_sl_field) :: field
+        real(dp), intent(out) :: g(:)
+        real(dp), intent(in), optional :: weights(:)
+        real(dp), intent(out), optional :: dg(:, :), gradient(:), hessian(:, :)
+        type(gs_sl_field_adapter_t) :: object
+
+        object%callback => field
+        call gs_sl_load_object(curve, flux_degree, object, g, weights, dg, &
+            gradient, hessian)
+    end subroutine gs_sl_load_procedure
+
+    subroutine gs_sl_field_adapter_evaluate(self, x, value, gradient, hessian)
+        class(gs_sl_field_adapter_t), intent(in) :: self
+        real(dp), intent(in) :: x(2)
+        real(dp), intent(out) :: value, gradient(2), hessian(3)
+
+        call self%callback(x, value, gradient, hessian)
+    end subroutine gs_sl_field_adapter_evaluate
+
+    subroutine gs_sl_load_object(curve, flux_degree, field, g, weights, dg, &
+            gradient, hessian)
         !! g_i = int psi phi_i ds; with weights w (one per flux dof) also
         !! dg = dg/dX and the gradient and Hessian of w'g in X.  Ten Gauss
         !! points per panel, as the mass matrices of the operator module.
         type(gs_sl_curve_t), intent(in) :: curve
         integer, intent(in) :: flux_degree
-        procedure(gs_sl_field) :: field
+        class(gs_sl_field_t), intent(in) :: field
         real(dp), intent(out) :: g(:)
         real(dp), intent(in), optional :: weights(:)
         real(dp), intent(out), optional :: dg(:, :), gradient(:), hessian(:, :)
@@ -508,7 +559,7 @@ contains
             do q = 1, 10
                 call basis(curve, gx(q), n, dn)
                 call gs_sl_point(curve, p, gx(q), x, t)
-                call field(x, psi, dpsi, d2psi)
+                call field%evaluate(x, psi, dpsi, d2psi)
                 call generated_gs_boundary_load_jet(t(1), t(2), psi, dpsi(1), &
                     dpsi(2), d2psi(1), d2psi(2), d2psi(3), out(1), out(2), &
                     out(3), out(4), out(5), out(6), out(7), out(8), out(9), &
@@ -552,7 +603,7 @@ contains
             gradient = lgr
             hessian = lhe
         end if
-    end subroutine gs_sl_load
+    end subroutine gs_sl_load_object
 
     ! ------------------------------------------------------------------
     ! Pair inputs and integrand jets
