@@ -1,3 +1,42 @@
+module gs_single_layer_test_field
+    !! The test field psi = R**2 Z + sin(Z) + R, as a procedure and as an
+    !! object that scales it.
+    use fortfem_kinds, only: dp
+    use fortfem_gs_single_layer_shape_2d, only: gs_sl_field_t
+    implicit none
+    private
+    public :: field, scaled_field_t
+
+    type, extends(gs_sl_field_t) :: scaled_field_t
+        real(dp) :: scale = 1
+    contains
+        procedure :: evaluate => scaled_field_evaluate
+    end type scaled_field_t
+
+contains
+
+    subroutine field(x, value, gradient, hessian)
+        real(dp), intent(in) :: x(2)
+        real(dp), intent(out) :: value, gradient(2), hessian(3)
+
+        value = x(1)**2*x(2) + sin(x(2)) + x(1)
+        gradient = [2*x(1)*x(2) + 1.0_dp, x(1)**2 + cos(x(2))]
+        hessian = [2*x(2), 2*x(1), -sin(x(2))]
+    end subroutine field
+
+    subroutine scaled_field_evaluate(self, x, value, gradient, hessian)
+        class(scaled_field_t), intent(in) :: self
+        real(dp), intent(in) :: x(2)
+        real(dp), intent(out) :: value, gradient(2), hessian(3)
+
+        call field(x, value, gradient, hessian)
+        value = self%scale*value
+        gradient = self%scale*gradient
+        hessian = self%scale*hessian
+    end subroutine scaled_field_evaluate
+
+end module gs_single_layer_test_field
+
 program test_gs_single_layer_shape_2d
     !! Single-layer operator of the axisymmetric Grad-Shafranov kernel on
     !! curved P_k panels and its shape derivatives.  Oracles:
@@ -6,7 +45,9 @@ program test_gs_single_layer_shape_2d
     !!  - the same curve written as P3 panels (sampled from the P2 panels,
     !!    so the geometry is identical) gives the same V;
     !!  - d(V tau)/dX, the gradient and the Hessian of tau'V tau/2, and the
-    !!    load derivatives against central differences at the frozen plan.
+    !!    load derivatives against central differences at the frozen plan;
+    !!  - a field object scaled by 2 gives exactly twice the load.
+    use gs_single_layer_test_field, only: field, scaled_field_t
     use check, only: check_condition, check_summary
     use fortfem_kinds, only: dp
     use fortfem_axisymmetric_gs_boundary_operators_2d, only: &
@@ -189,20 +230,12 @@ contains
             err)
     end subroutine test_shape_derivatives
 
-    subroutine field(x, value, gradient, hessian)
-        !! psi = R**2 Z + sin(Z) + R
-        real(dp), intent(in) :: x(2)
-        real(dp), intent(out) :: value, gradient(2), hessian(3)
-
-        value = x(1)**2*x(2) + sin(x(2)) + x(1)
-        gradient = [2*x(1)*x(2) + 1.0_dp, x(1)**2 + cos(x(2))]
-        hessian = [2*x(2), 2*x(1), -sin(x(2))]
-    end subroutine field
-
     subroutine test_load_derivatives()
         type(gs_sl_curve_t) :: curve, moved
         real(dp), allocatable :: g(:), gp(:), gm(:), dg(:, :), grad(:), hess(:, :)
         real(dp), allocatable :: w(:), dir(:), d2(:, :), g2p(:), g2m(:), h2(:, :)
+        real(dp), allocatable :: go(:), dgo(:, :), grado(:), hesso(:, :)
+        type(scaled_field_t) :: doubled
         real(dp) :: h, err
         integer :: ny, nx, status, i
 
@@ -231,6 +264,11 @@ contains
         err = maxval(abs((g2p - g2m)/(2*h) - matmul(hess, dir))) &
             /maxval(abs(g2p - g2m)/(2*h))
         call record(err <= 1.0e-7_dp, "load Hessian matches differences", err)
+        allocate (go(ny), dgo(ny, nx), grado(nx), hesso(nx, nx))
+        doubled%scale = 2
+        call gs_sl_load(curve, flux_degree, doubled, go, w, dgo, grado, hesso)
+        call record(all(go == 2*g) .and. all(dgo == 2*dg) .and. all(grado == 2*grad) &
+            .and. all(hesso == 2*hess), "a field object scaled by 2 doubles the load")
     end subroutine test_load_derivatives
 
 end program test_gs_single_layer_shape_2d
