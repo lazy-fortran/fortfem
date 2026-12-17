@@ -136,6 +136,53 @@ module fortfem_constrained_newton
         end subroutine newton_constraint_update
     end interface
 
+    !> The energy W and the moving constraints as objects, for callers whose
+    !! system carries data: an internal procedure as argument would need an
+    !! executable trampoline.
+    type, abstract, public :: newton_system_t
+    contains
+        procedure(newton_system_evaluate), deferred :: evaluate
+    end type newton_system_t
+    abstract interface
+        subroutine newton_system_evaluate(self, z, energy, gradient, hessian)
+            !! As newton_system.
+            import :: dp, csr_t, newton_system_t
+            class(newton_system_t), intent(inout) :: self
+            real(dp), intent(in) :: z(:)
+            real(dp), intent(out) :: energy
+            real(dp), intent(out), optional :: gradient(:)
+            type(csr_t), intent(out), optional :: hessian
+        end subroutine newton_system_evaluate
+    end interface
+    type, abstract, public :: newton_constraint_update_t
+    contains
+        procedure(newton_constraint_update_evaluate), deferred :: evaluate
+    end type newton_constraint_update_t
+    abstract interface
+        subroutine newton_constraint_update_evaluate(self, z, constraints)
+            !! As newton_constraint_update.
+            import :: dp, newton_constraints_t, newton_constraint_update_t
+            class(newton_constraint_update_t), intent(inout) :: self
+            real(dp), intent(in) :: z(:)
+            type(newton_constraints_t), intent(inout) :: constraints
+        end subroutine newton_constraint_update_evaluate
+    end interface
+
+    type, extends(newton_system_t) :: newton_system_adapter_t
+        procedure(newton_system), pointer, nopass :: callback => null()
+    contains
+        procedure :: evaluate => newton_system_adapter_evaluate
+    end type newton_system_adapter_t
+    type, extends(newton_constraint_update_t) :: newton_constraint_update_adapter_t
+        procedure(newton_constraint_update), pointer, nopass :: callback => null()
+    contains
+        procedure :: evaluate => newton_constraint_update_adapter_evaluate
+    end type newton_constraint_update_adapter_t
+
+    interface constrained_newton
+        module procedure constrained_newton_object, constrained_newton_procedure
+    end interface constrained_newton
+
     public :: newton_system, newton_constraint_update, newton_constraints_init, &
               newton_constraints_add, constrained_newton
 
@@ -161,8 +208,34 @@ contains
         c%ptr = [c%ptr, size(c%col) + 1]
     end subroutine newton_constraints_add
 
-    subroutine constrained_newton(system, z, fixed, constraints, options, report, &
-                                  status, update)
+    subroutine constrained_newton_procedure(system, z, fixed, constraints, options, &
+                                            report, status, update)
+        !! constrained_newton with the energy and the constraint update as
+        !! procedures.
+        procedure(newton_system) :: system
+        real(dp), intent(inout) :: z(:)
+        integer, intent(in) :: fixed(:)
+        type(newton_constraints_t), intent(inout) :: constraints
+        type(newton_options_t), intent(in) :: options
+        type(newton_report_t), intent(out) :: report
+        integer, intent(out) :: status
+        procedure(newton_constraint_update), optional :: update
+        type(newton_system_adapter_t) :: system_object
+        type(newton_constraint_update_adapter_t) :: update_object
+
+        system_object%callback => system
+        if (present(update)) then
+            update_object%callback => update
+            call constrained_newton_object(system_object, z, fixed, constraints, &
+                                           options, report, status, update_object)
+        else
+            call constrained_newton_object(system_object, z, fixed, constraints, &
+                                           options, report, status)
+        end if
+    end subroutine constrained_newton_procedure
+
+    subroutine constrained_newton_object(system, z, fixed, constraints, options, &
+                                         report, status, update)
         !! From z to a stationary point of W on {C z = d}, the slots fixed
         !! kept. A start off the constraints is moved onto them by the first
         !! full step. A row of C that vanishes on the free slots is inactive.
@@ -172,14 +245,14 @@ contains
         !! z_k every step is in the null space of C(z_k), e.g. orthogonal to
         !! the generators of a symmetry at the current state; the limit then
         !! satisfies g + C(z)^T lambda = 0 with the rows at the limit.
-        procedure(newton_system) :: system
+        class(newton_system_t), intent(inout) :: system
         real(dp), intent(inout) :: z(:)
         integer, intent(in) :: fixed(:)
         type(newton_constraints_t), intent(inout) :: constraints
         type(newton_options_t), intent(in) :: options
         type(newton_report_t), intent(out) :: report
         integer, intent(out) :: status
-        procedure(newton_constraint_update), optional :: update
+        class(newton_constraint_update_t), intent(inout), optional :: update
         type(kkt_t) :: kkt
         type(csr_t) :: hessian
         real(dp), allocatable :: grad(:), gt(:), diag(:), delta(:), hd(:), zt(:), &
@@ -218,11 +291,11 @@ contains
         pause = 0
         do it = 0, options%max_steps
             call tick()
-            call system(z, w, grad, hessian)
+            call system%evaluate(z, w, grad, hessian)
             call tock(report%time_hessian)
             call diagonal(hessian, diag)
             dmin = minval(abs(diag(kkt%free)))
-            if (present(update)) call update(z, constraints)
+            if (present(update)) call update%evaluate(z, constraints)
             defect = constraint_defect(constraints, m, z)
             report%energy = w
             accepted = .false.
@@ -277,7 +350,7 @@ contains
                     pred = -(dot_product(grad, delta) + 0.5_dp*dot_product(delta, hd))
                     zt = z + delta
                     call tick()
-                    call system(zt, wt)
+                    call system%evaluate(zt, wt)
                     call tock(report%time_energy)
                     reference = w
                     needed = pred
@@ -383,7 +456,7 @@ contains
 
             gradient_falls = .false.
             call tick()
-            call system(zt, wt, gt)
+            call system%evaluate(zt, wt, gt)
             call tock(report%time_energy)
             if (.not. (ieee_is_finite(wt) .and. all(ieee_is_finite(gt)))) return
             lag = gt + constraint_transpose(constraints, m, n, lambda)
@@ -409,7 +482,25 @@ contains
                 '    inertia of the KKT matrix (negative, zero, positive): ', nneg, &
                 ', ', nzero, ', ', npos, '  constraints ', kkt%active, '  reliable ', sure
         end subroutine inertia_at_convergence
-    end subroutine constrained_newton
+    end subroutine constrained_newton_object
+
+    subroutine newton_system_adapter_evaluate(self, z, energy, gradient, hessian)
+        class(newton_system_adapter_t), intent(inout) :: self
+        real(dp), intent(in) :: z(:)
+        real(dp), intent(out) :: energy
+        real(dp), intent(out), optional :: gradient(:)
+        type(csr_t), intent(out), optional :: hessian
+
+        call self%callback(z, energy, gradient, hessian)
+    end subroutine newton_system_adapter_evaluate
+
+    subroutine newton_constraint_update_adapter_evaluate(self, z, constraints)
+        class(newton_constraint_update_adapter_t), intent(inout) :: self
+        real(dp), intent(in) :: z(:)
+        type(newton_constraints_t), intent(inout) :: constraints
+
+        call self%callback(z, constraints)
+    end subroutine newton_constraint_update_adapter_evaluate
 
     subroutine kkt_init(kkt, n, fixed, c, m, status)
         !! status /= 0: a row names a slot twice.

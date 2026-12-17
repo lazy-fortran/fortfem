@@ -1,3 +1,89 @@
+module constrained_newton_objects
+    !! A quartic energy with a fixed-norm constraint that follows the state,
+    !! as procedures and as objects with data.
+    use fortfem_kinds, only: dp
+    use fortfem_constrained_newton, only: newton_constraints_t, newton_system_t, &
+        newton_constraint_update_t, newton_constraints_init, newton_constraints_add
+    use fortsparse_csr, only: csr_t
+    implicit none
+    private
+    public :: quartic_energy, radial_row, counted_system_t, counted_update_t
+
+    type, extends(newton_system_t) :: counted_system_t
+        integer :: calls = 0
+    contains
+        procedure :: evaluate => counted_system
+    end type
+    type, extends(newton_constraint_update_t) :: counted_update_t
+        integer :: calls = 0
+    contains
+        procedure :: evaluate => counted_update
+    end type
+
+contains
+
+    subroutine quartic_energy(z, energy, gradient, hessian)
+        !! W = sum z_i^4/4 + (z_i - i/4)^2/2, convex with a diagonal Hessian.
+        real(dp), intent(in) :: z(:)
+        real(dp), intent(out) :: energy
+        real(dp), intent(out), optional :: gradient(:)
+        type(csr_t), intent(out), optional :: hessian
+        integer :: i, m
+
+        m = size(z)
+        energy = 0
+        do i = 1, m
+            energy = energy + z(i)**4/4 + (z(i) - i/4.0_dp)**2/2
+        end do
+        if (present(gradient)) then
+            do i = 1, m
+                gradient(i) = z(i)**3 + z(i) - i/4.0_dp
+            end do
+        end if
+        if (present(hessian)) then
+            hessian%nrow = m
+            hessian%ncol = m
+            allocate (hessian%row_ptr(m + 1), hessian%col(m), hessian%val(m))
+            do i = 1, m
+                hessian%row_ptr(i) = i
+                hessian%col(i) = i
+                hessian%val(i) = 3*z(i)**2 + 1
+            end do
+            hessian%row_ptr(m + 1) = m + 1
+        end if
+    end subroutine quartic_energy
+
+    subroutine radial_row(z, constraints)
+        !! One row z . c = |z|^2 through the iterate: steps keep z . dz = 0.
+        real(dp), intent(in) :: z(:)
+        type(newton_constraints_t), intent(inout) :: constraints
+        integer :: i
+
+        call newton_constraints_init(constraints)
+        call newton_constraints_add(constraints, [(i, i = 1, size(z))], z, sum(z**2))
+    end subroutine radial_row
+
+    subroutine counted_system(self, z, energy, gradient, hessian)
+        class(counted_system_t), intent(inout) :: self
+        real(dp), intent(in) :: z(:)
+        real(dp), intent(out) :: energy
+        real(dp), intent(out), optional :: gradient(:)
+        type(csr_t), intent(out), optional :: hessian
+
+        self%calls = self%calls + 1
+        call quartic_energy(z, energy, gradient, hessian)
+    end subroutine counted_system
+
+    subroutine counted_update(self, z, constraints)
+        class(counted_update_t), intent(inout) :: self
+        real(dp), intent(in) :: z(:)
+        type(newton_constraints_t), intent(inout) :: constraints
+
+        self%calls = self%calls + 1
+        call radial_row(z, constraints)
+    end subroutine counted_update
+end module constrained_newton_objects
+
 program test_constrained_newton
     !! fortfem_constrained_newton: KKT Newton by LDL^T with inertia.
     !!
@@ -17,6 +103,8 @@ program test_constrained_newton
     !!    it): steps of the energy test alone against the energy test with
     !!    relaxed steps, for a growing stiffness.
     !! 5. Invalid input is refused.
+    !! 6. The energy and the constraint update as objects with data give the
+    !!    same iterates as the procedures.
     use, intrinsic :: ieee_arithmetic, only: ieee_value, ieee_quiet_nan
     use check, only: check_condition, check_summary
     use fortfem_kinds, only: dp
@@ -26,6 +114,8 @@ program test_constrained_newton
         NEWTON_ACCEPT_ENERGY_RELAXED, NEWTON_CONVERGED, NEWTON_BAD_INPUT, &
         NEWTON_STEP_LIMIT
     use fortsparse_csr, only: csr_t
+    use constrained_newton_objects, only: quartic_energy, radial_row, &
+        counted_system_t, counted_update_t
     implicit none
     integer, parameter :: np = 4, n = 2*np
     real(dp), parameter :: pi = acos(-1.0_dp)
@@ -38,9 +128,34 @@ program test_constrained_newton
     call initial_damping()
     call stiff_valley()
     call invalid()
+    call objects()
     call check_summary("Constrained Newton")
 
 contains
+
+    subroutine objects()
+        type(newton_constraints_t) :: c, d
+        type(newton_options_t) :: options
+        type(newton_report_t) :: report, object_report
+        type(counted_system_t) :: system
+        type(counted_update_t) :: update
+        real(dp) :: z(5), zo(5)
+        integer :: status, object_status, fixed(0)
+
+        z = [0.3_dp, -0.2_dp, 0.5_dp, 0.1_dp, 0.4_dp]
+        zo = z
+        call radial_row(z, c)
+        d = c
+        call constrained_newton(quartic_energy, z, fixed, c, options, report, status, &
+                                radial_row)
+        call constrained_newton(system, zo, fixed, d, options, object_report, &
+                                object_status, update)
+        call check_condition(status == NEWTON_CONVERGED .and. object_status == status &
+            .and. all(zo == z) .and. object_report%steps == report%steps, &
+            "objects: the same iterates as the procedures")
+        call check_condition(system%calls > report%steps .and. update%calls > 0, &
+            "objects: their data persist across the calls")
+    end subroutine objects
 
     subroutine initial_damping()
         type(newton_constraints_t) :: c
