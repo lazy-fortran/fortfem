@@ -121,9 +121,9 @@ examples = [
 
 [dependencies]
 openmp = "*"
-fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "1645fa41c11b5786c71bc27e5b41dae7c7bbba23" }
-fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "587c4f8391c8fe91eea6e4d015c73d96d68b85be" }
-fortsparse = { git = "https://github.com/lazy-fortran/fortsparse.git", rev = "d92730c56d77f587a45bd15681d8ace737df1578" }
+fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "676ef2ab31ac24376250150c3496bfe7a8fe1416" }
+fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "489a7a40d4e7e6b2d6b1b74356b6bf03b2799719" }
+fortsparse = { git = "https://github.com/lazy-fortran/fortsparse.git", rev = "5631eee4be009b9e2a77e318702888c224ea5cc4" }
 
 [dev-dependencies]
 test-drive = { git = "https://github.com/fortran-lang/test-drive.git", rev = "791484a79a24cbc00be6f74e53c6e030cb75efe2" }
