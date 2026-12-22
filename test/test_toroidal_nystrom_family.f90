@@ -32,7 +32,12 @@ program test_toroidal_nystrom_family
         if (st /= TNYS_OK .or. fine > 8.0e-3_dp .or. fine > coarse/4) &
             error stop 'annulus'
     end do
-    fine = annulus(1, 24, 12, 1.2_dp, st)
+    ! The surfaces 0.28 apart, a third of the coarse grid spacing.
+    coarse = annulus(1, 36, 18, 1.4_dp, st); fine = annulus(1, 54, 27, 1.4_dp, st)
+    write (*, '(a,2es10.2)') 'close surfaces, error on two grids   ', coarse, fine
+    if (st /= TNYS_OK .or. fine > 8.0e-3_dp .or. fine > coarse/4) &
+        error stop 'close surfaces'
+    fine = annulus(1, 24, 12, 1.01_dp, st)
     if (st /= TNYS_BAD_INPUT) error stop 'surfaces closer than the grid accepted'
     fine = annulus(0, 24, 12, 2.5_dp, st)
     if (st /= TNYS_BAD_INPUT) error stop 'singular family 0 accepted'

@@ -702,10 +702,8 @@ contains
                                                u_inner, u_outer, status)
         ! Traces u on both surfaces of the harmonic function between them from
         ! its Neumann data there. inner and outer hold the same family, not
-        ! that of the constants, for which the problem is singular. The kernels
-        ! between the surfaces take the trapezoidal rule, so the surfaces must
-        ! be more than one grid spacing apart: the error is about
-        ! exp(-2 pi distance/spacing).
+        ! that of the constants, for which the problem is singular. Surfaces
+        ! closer than a quarter of the grid spacing are rejected.
         type(toroidal_nystrom_t), intent(in) :: inner, outer
         complex(dp), intent(in) :: g_inner(:, :), g_outer(:, :)
         complex(dp), intent(out) :: u_inner(:, :), u_outer(:, :)
@@ -714,7 +712,6 @@ contains
         complex(dp), allocatable :: k_pw(:, :), k_wp(:, :)
         integer, allocatable :: pivots(:)
         integer :: n, m, i, info
-        real(dp) :: ratio
         status = TNYS_BAD_INPUT
         if (.not. (allocated(inner%family_single) .and. allocated(outer%family_single))) &
             return
@@ -725,10 +722,10 @@ contains
         if (size(g_inner, 2) /= size(g_outer, 2)) return
         if (any(shape(u_inner) /= shape(g_inner))) return
         if (any(shape(u_outer) /= shape(g_outer))) return
-        call cross_layers(outer, inner%x, s_pw, k_pw, ratio)
-        if (ratio < 1) return
-        call cross_layers(inner, outer%x, s_wp, k_wp, ratio)
-        if (ratio < 1) return
+        call cross_layers(outer, inner%x, s_pw, k_pw, status)
+        if (status /= TNYS_OK) return
+        call cross_layers(inner, outer%x, s_wp, k_wp, status)
+        if (status /= TNYS_OK) return
         allocate (a(n + m, n + m), b(n + m, size(g_inner, 2)), pivots(n + m))
         a(:n, :n) = -inner%family_double; a(:n, n+1:) = k_pw
         a(n+1:, :n) = -k_wp; a(n+1:, n+1:) = outer%family_double
@@ -746,42 +743,95 @@ contains
         status = TNYS_OK
     end subroutine
 
-    subroutine cross_layers(op, x, single, double, ratio)
+    subroutine cross_layers(op, x, single, double, status)
         ! Phased single and double layer of the surface of op at points x off
-        ! it, by the trapezoidal rule. ratio: smallest distance over the
-        ! larger grid spacing at the nearest source.
+        ! it. The trapezoidal rule on the grid of op refined ref times per
+        ! direction, geometry and density by trigonometric interpolation: its
+        ! error is about exp(-2 pi distance/spacing), and ref makes the
+        ! smallest distance three fine spacings.
         type(toroidal_nystrom_t), intent(in) :: op
         real(dp), intent(in) :: x(:, :)
         complex(dp), allocatable, intent(out) :: single(:, :), double(:, :)
-        real(dp), intent(out) :: ratio
-        complex(dp) :: phase
-        real(dp) :: r(3), normal(3), area, spacing, g, dg
-        integer :: i, j, k, p, col
-        allocate (single(size(x, 2), op%n1), double(size(x, 2), op%n1))
-        single = 0; double = 0
+        integer, intent(out) :: status
+        integer, parameter :: max_refinement = 12
+        real(dp), allocatable :: pt(:, :), pz(:, :), y(:, :, :), an(:, :, :)
+        real(dp), allocatable :: g(:, :), dg(:, :), rt(:, :), rz(:, :)
+        complex(dp), allocatable :: fold(:, :)
+        real(dp) :: r(3), area, spacing, ratio, kernel, normal_kernel
+        integer :: i, j, k, p, ref, nt, nz
         ratio = huge(1.0_dp)
-        !$omp parallel do default(shared) reduction(min: ratio) &
-        !$omp private(i, j, k, p, col, phase, r, normal, area, spacing, g, dg)
-        do col = 1, op%n1
-            i = mod(col - 1, op%nt) + 1; j = (col - 1)/op%nt + 1
-            area = op%jac(col)
-            spacing = max(op%ht*norm2(op%xt(:, col)), op%hz*norm2(op%xz(:, col)))
-            do p = 0, op%nfp - 1
-                phase = op%ht*op%hz*area*exp(cmplx(0, &
-                    2*pi*modulo(op%family*p, op%nfp)/op%nfp, dp))
-                normal = op%af(:, i, j + p*op%np)/area
+        !$omp parallel do default(shared) private(j, i, k, spacing) reduction(min: ratio)
+        do j = 1, op%nz
+            do i = 1, op%nt
+                spacing = max(op%ht*norm2(op%tf(:, i, j)), op%hz*norm2(op%zf(:, i, j)))
                 do k = 1, size(x, 2)
-                    r = x(:, k) - op%xf(:, i, j + p*op%np)
-                    ratio = min(ratio, norm2(r)/spacing)
-                    call nystrom_laplace_kernels(r(1), r(2), r(3), normal(1), &
-                        normal(2), normal(3), g, dg)
-                    single(k, col) = single(k, col) + phase*g
-                    double(k, col) = double(k, col) + phase*dg
+                    ratio = min(ratio, norm2(x(:, k) - op%xf(:, i, j))/spacing)
                 end do
             end do
         end do
         !$omp end parallel do
+        status = TNYS_BAD_INPUT
+        if (3 > max_refinement*ratio) return
+        ref = max(1, ceiling(3/ratio))
+        nt = ref*op%nt; nz = ref*op%nz
+        pt = trigonometric_interpolation(op%nt, ref)
+        pz = trigonometric_interpolation(op%nz, ref)
+        ! density of period p from that of period 0
+        allocate (fold(nz, op%np), source=(0.0_dp, 0.0_dp))
+        do p = 0, op%nfp - 1
+            fold = fold + pz(:, p*op%np + 1:(p + 1)*op%np)*exp(cmplx(0, &
+                2*pi*modulo(op%family*p, op%nfp)/op%nfp, dp))
+        end do
+        allocate (y(3, nt, nz), an(3, nt, nz))
+        do i = 1, 3
+            y(i, :, :) = matmul(matmul(pt, op%xf(i, :, :)), transpose(pz))
+            an(i, :, :) = matmul(matmul(pt, op%af(i, :, :)), transpose(pz))
+        end do
+        an = an*op%ht*op%hz/ref**2
+        allocate (single(size(x, 2), op%n1), double(size(x, 2), op%n1))
+        !$omp parallel do default(shared) &
+        !$omp private(k, j, i, r, area, kernel, normal_kernel, g, dg, rt, rz)
+        do k = 1, size(x, 2)
+            allocate (g(nt, nz), dg(nt, nz))
+            do j = 1, nz
+                do i = 1, nt
+                    r = x(:, k) - y(:, i, j)
+                    area = norm2(an(:, i, j))
+                    call nystrom_laplace_kernels(r(1), r(2), r(3), an(1, i, j)/area, &
+                        an(2, i, j)/area, an(3, i, j)/area, kernel, normal_kernel)
+                    g(i, j) = kernel*area; dg(i, j) = normal_kernel*area
+                end do
+            end do
+            rt = matmul(transpose(pt), g); rz = matmul(transpose(pt), dg)
+            single(k, :) = reshape(matmul(rt, fold), [op%n1])
+            double(k, :) = reshape(matmul(rz, fold), [op%n1])
+            deallocate (g, dg)
+        end do
+        !$omp end parallel do
+        status = TNYS_OK
     end subroutine
+
+    pure function trigonometric_interpolation(n, ref) result(p)
+        ! Values on ref*n points of the trigonometric interpolant of n values
+        ! on [0, 2 pi).
+        integer, intent(in) :: n, ref
+        real(dp) :: p(ref*n, n), a
+        integer :: i, j
+        do j = 1, n
+            do i = 1, ref*n
+                if (i - 1 == ref*(j - 1)) then
+                    p(i, j) = 1
+                    cycle
+                end if
+                a = pi*(real(i - 1, dp)/(ref*n) - real(j - 1, dp)/n)
+                if (mod(n, 2) == 0) then
+                    p(i, j) = sin(n*a)/(n*tan(a))
+                else
+                    p(i, j) = sin(n*a)/(n*sin(a))
+                end if
+            end do
+        end do
+    end function
 
     subroutine toroidal_nystrom_exterior_neumann(op, g, u, status, tol)
         ! u on the grid of one period from the Neumann data g = du/dn there,
