@@ -703,7 +703,7 @@ contains
         ! Traces u on both surfaces of the harmonic function between them from
         ! its Neumann data there. inner and outer hold the same family, not
         ! that of the constants, for which the problem is singular. Surfaces
-        ! closer than a quarter of the grid spacing are rejected.
+        ! closer than a twentieth of the grid spacing are rejected.
         type(toroidal_nystrom_t), intent(in) :: inner, outer
         complex(dp), intent(in) :: g_inner(:, :), g_outer(:, :)
         complex(dp), intent(out) :: u_inner(:, :), u_outer(:, :)
@@ -745,37 +745,40 @@ contains
 
     subroutine cross_layers(op, x, single, double, status)
         ! Phased single and double layer of the surface of op at points x off
-        ! it. The trapezoidal rule on the grid of op refined ref times per
-        ! direction, geometry and density by trigonometric interpolation: its
-        ! error is about exp(-2 pi distance/spacing), and ref makes the
+        ! it. The trapezoidal rule on the grid of op refined ref times in
+        ! theta and zeta, geometry and density by trigonometric interpolation:
+        ! its error is about exp(-2 pi distance/spacing), and ref makes the
         ! smallest distance three fine spacings.
         type(toroidal_nystrom_t), intent(in) :: op
         real(dp), intent(in) :: x(:, :)
         complex(dp), allocatable, intent(out) :: single(:, :), double(:, :)
         integer, intent(out) :: status
-        integer, parameter :: max_refinement = 12
+        integer, parameter :: max_refinement = 60
         real(dp), allocatable :: pt(:, :), pz(:, :), y(:, :, :), an(:, :, :)
         real(dp), allocatable :: g(:, :), dg(:, :), rt(:, :), rz(:, :)
         complex(dp), allocatable :: fold(:, :)
-        real(dp) :: r(3), area, spacing, ratio, kernel, normal_kernel
-        integer :: i, j, k, p, ref, nt, nz
-        ratio = huge(1.0_dp)
-        !$omp parallel do default(shared) private(j, i, k, spacing) reduction(min: ratio)
+        real(dp) :: r(3), area, distance, ratio_t, ratio_z, kernel, normal_kernel
+        integer :: i, j, k, p, ref(2), nt, nz
+        ratio_t = huge(1.0_dp); ratio_z = ratio_t
+        !$omp parallel do default(shared) private(j, i, k, distance) &
+        !$omp reduction(min: ratio_t, ratio_z)
         do j = 1, op%nz
             do i = 1, op%nt
-                spacing = max(op%ht*norm2(op%tf(:, i, j)), op%hz*norm2(op%zf(:, i, j)))
+                distance = huge(1.0_dp)
                 do k = 1, size(x, 2)
-                    ratio = min(ratio, norm2(x(:, k) - op%xf(:, i, j))/spacing)
+                    distance = min(distance, norm2(x(:, k) - op%xf(:, i, j)))
                 end do
+                ratio_t = min(ratio_t, distance/(op%ht*norm2(op%tf(:, i, j))))
+                ratio_z = min(ratio_z, distance/(op%hz*norm2(op%zf(:, i, j))))
             end do
         end do
         !$omp end parallel do
         status = TNYS_BAD_INPUT
-        if (3 > max_refinement*ratio) return
-        ref = max(1, ceiling(3/ratio))
-        nt = ref*op%nt; nz = ref*op%nz
-        pt = trigonometric_interpolation(op%nt, ref)
-        pz = trigonometric_interpolation(op%nz, ref)
+        if (3 > max_refinement*min(ratio_t, ratio_z)) return
+        ref = max(1, ceiling(3/[ratio_t, ratio_z]))
+        nt = ref(1)*op%nt; nz = ref(2)*op%nz
+        pt = trigonometric_interpolation(op%nt, ref(1))
+        pz = trigonometric_interpolation(op%nz, ref(2))
         ! density of period p from that of period 0
         allocate (fold(nz, op%np), source=(0.0_dp, 0.0_dp))
         do p = 0, op%nfp - 1
@@ -787,7 +790,7 @@ contains
             y(i, :, :) = matmul(matmul(pt, op%xf(i, :, :)), transpose(pz))
             an(i, :, :) = matmul(matmul(pt, op%af(i, :, :)), transpose(pz))
         end do
-        an = an*op%ht*op%hz/ref**2
+        an = an*op%ht*op%hz/product(ref)
         allocate (single(size(x, 2), op%n1), double(size(x, 2), op%n1))
         !$omp parallel do default(shared) &
         !$omp private(k, j, i, r, area, kernel, normal_kernel, g, dg, rt, rz)
