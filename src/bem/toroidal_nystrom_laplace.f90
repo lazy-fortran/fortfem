@@ -24,6 +24,11 @@ module fortfem_toroidal_nystrom
     ! which closes a Galerkin interior problem on the surface. The operators are
     ! stored summed over the field periods, which is exact for data with the
     ! period symmetry of the surface.
+    !
+    ! Families: data that gain the phase exp(2 pi i n0/nfp) from one period to
+    ! the next, such as exp(i (m theta + n zeta)) with n = n0 mod nfp, stay in
+    ! that class. With family = n0 the periods are summed with this phase and
+    ! the operators are complex.
     use fortfem_kinds, only: dp
     use fortnum_quadrature, only: gauss_legendre
     use fortnum_krylov, only: real_linear_operator_t, real_gmres, KRYLOV_OK
@@ -47,6 +52,7 @@ module fortfem_toroidal_nystrom
     public :: toroidal_nystrom_exterior_dirichlet, toroidal_nystrom_dirichlet_to_neumann
     public :: toroidal_nystrom_periodic_derivative
     public :: toroidal_nystrom_solve, toroidal_nystrom_operator_jvp
+    public :: toroidal_nystrom_family_neumann
     public :: toroidal_nystrom_solve_many, toroidal_nystrom_operator_jvp_many
     public :: toroidal_nystrom_surface_gradient_jvp, toroidal_nystrom_surface_gradient_jvp_many
     public :: toroidal_nystrom_operator_jvp_transpose_many
@@ -84,6 +90,21 @@ module fortfem_toroidal_nystrom
             real(dp), intent(inout) :: b(ldb, *)
             integer, intent(out) :: info
         end subroutine dgetrs
+        subroutine zgetrf(m, n, a, lda, ipiv, info)
+            import :: dp
+            integer, intent(in) :: m, n, lda
+            complex(dp), intent(inout) :: a(lda, *)
+            integer, intent(out) :: ipiv(*), info
+        end subroutine zgetrf
+        subroutine zgetrs(trans, n, nrhs, a, lda, ipiv, b, ldb, info)
+            import :: dp
+            character, intent(in) :: trans
+            integer, intent(in) :: n, nrhs, lda, ldb
+            complex(dp), intent(in) :: a(lda, *)
+            integer, intent(in) :: ipiv(*)
+            complex(dp), intent(inout) :: b(ldb, *)
+            integer, intent(out) :: info
+        end subroutine zgetrs
         subroutine dgemm(transa, transb, m, n, k, alpha, a, lda, b, ldb, beta, c, ldc)
             import :: dp
             character, intent(in) :: transa, transb
@@ -103,6 +124,9 @@ module fortfem_toroidal_nystrom
         ! single- and double-layer operators summed over the periods (n1, n1)
         real(dp), allocatable :: single(:, :), double(:, :)
         real(dp), allocatable :: factors(:, :)
+        ! the same summed with the phase of a family, instead of the real ones
+        complex(dp), allocatable :: family_single(:, :), family_double(:, :)
+        complex(dp), allocatable :: family_factors(:, :)
         integer, allocatable :: pivots(:)
         ! full torus (3, nt, nz): points, tangents and area normal, and the
         ! polar pattern of the singular part, kept for the shape derivative
@@ -139,7 +163,7 @@ module fortfem_toroidal_nystrom
 contains
 
     subroutine toroidal_nystrom_build(op, x, nt, np, nfp, status, r0, nradial, &
-                                      nangle, order, matrix_free)
+                                      nangle, order, matrix_free, family)
         ! x(3, nt*np): the surface on the grid of one period (m). r0 the patch
         ! radius in grid units, at most min(nt, nz)/2 (default
         ! max(10, 1.5 (nt nz)^(1/4)), at most (min(nt, nz) - order)/2),
@@ -156,7 +180,8 @@ contains
         ! not formed: the build keeps the patch corrections (O(n1 r0^2)
         ! memory) and toroidal_nystrom_exterior_neumann and
         ! toroidal_nystrom_solve iterate with GMRES, each step one sweep over
-        ! all source-target pairs.
+        ! all source-target pairs. With family = n0 only the phased operators
+        ! are formed, for toroidal_nystrom_family_neumann.
         type(toroidal_nystrom_t), intent(out) :: op
         real(dp), intent(in) :: x(:, :)
         integer, intent(in) :: nt, np, nfp
@@ -164,6 +189,7 @@ contains
         real(dp), intent(in), optional :: r0
         integer, intent(in), optional :: nradial, nangle, order
         logical, intent(in), optional :: matrix_free
+        integer, intent(in), optional :: family
         real(dp), allocatable :: xf(:, :, :), tf(:, :, :), zf(:, :, :), nf(:, :, :)
         real(dp), allocatable :: jf(:, :), dt(:, :), dz(:, :), gx(:), gw(:)
         real(dp) :: radius, volume, c, s, rot(3, 3)
@@ -235,6 +261,19 @@ contains
         call gauss_legendre(nr, gx, gw)
         gx = (gx + 1)/2; gw = gw/2
         if (present(matrix_free)) op%matrix_free = matrix_free
+        if (present(family)) then
+            if (op%matrix_free) return
+            call assemble(op, xf, tf, zf, nf, jf, radius, gx, gw, na, q, &
+                [(exp(cmplx(0, 2*pi*modulo(family*p, nfp)/nfp, dp)), p = 0, nfp - 1)])
+            allocate (op%pivots(op%n1))
+            op%family_factors = -op%family_double
+            do i = 1, op%n1
+                op%family_factors(i, i) = op%family_factors(i, i) + 0.5_dp
+            end do
+            call zgetrf(op%n1, op%n1, op%family_factors, op%n1, op%pivots, info)
+            status = merge(TNYS_OK, TNYS_SINGULAR, info == 0)
+            return
+        end if
         if (op%matrix_free) then
             call setup_matrix_free(op, xf, nf, jf, radius, gx, gw, na, q)
             status = TNYS_OK
@@ -253,24 +292,28 @@ contains
         status = TNYS_OK
     end subroutine
 
-    subroutine assemble(op, xf, tf, zf, nf, jf, r0, gx, gw, na, q)
+    subroutine assemble(op, xf, tf, zf, nf, jf, r0, gx, gw, na, q, phase)
         ! Rows: targets of period 0. Columns: grid points of period 0, each
-        ! collecting its rotated copies in all periods. The polar nodes sit
+        ! collecting its rotated copies in all periods, times phase(p) of the
+        ! density in period p if present. The polar nodes sit
         ! at the same grid offsets about every target, so their Lagrange
         ! weights, stencil offsets and quadrature weights are computed once.
         type(toroidal_nystrom_t), intent(inout) :: op
         real(dp), intent(in) :: xf(:, :, :), tf(:, :, :), zf(:, :, :), nf(:, :, :)
         real(dp), intent(in) :: jf(:, :), r0, gx(:), gw(:)
         integer, intent(in) :: na, q
+        complex(dp), intent(in), optional :: phase(0:)
         real(dp), allocatable :: an(:, :, :), wi(:, :), wj(:, :), wpol(:), fz(:)
         ! rows accumulated in contiguous buffers, stored transposed (column k0)
-        real(dp), allocatable :: srow(:), drow(:), st(:, :), dtr(:, :), geo(:, :, :)
+        real(dp), allocatable :: srow(:, :), drow(:, :), st(:, :), dtr(:, :)
+        real(dp), allocatable :: geo(:, :, :)
+        complex(dp), allocatable :: cst(:, :), cdt(:, :)
         integer, allocatable :: oi(:), oj(:)
         real(dp) :: x0(3), y(3), ay(3), r(3), g, dg, eta, rho, w, pi_, pj, alpha, ja
         real(dp) :: wij, row(6, q)
         integer :: k0, i0, j0, i, j, di, dj, col, a, b, mi, mj, ii, jj, node, nnode
         integer, allocatable :: wt(:), wz(:)
-        integer :: lo
+        integer :: lo, p
         integer :: nt, nz
         nt = op%nt; nz = op%nz
         ! area-weighted outward normal dX/dtheta x dX/dzeta on the full grid
@@ -301,7 +344,12 @@ contains
         op%xf = xf; op%tf = tf; op%zf = zf; op%af = an
         op%wi = wi; op%wj = wj; op%wpol = wpol; op%fz = fz; op%oi = oi; op%oj = oj
         op%r0 = r0; op%q = q
-        allocate (st(op%n1, op%n1), dtr(op%n1, op%n1), op%pgeo(6, nnode, op%n1))
+        allocate (op%pgeo(6, nnode, op%n1))
+        if (present(phase)) then
+            allocate (cst(op%n1, op%n1), cdt(op%n1, op%n1))
+        else
+            allocate (st(op%n1, op%n1), dtr(op%n1, op%n1))
+        end if
         ! position and area normal side by side: one contiguous gather per point
         allocate (geo(6, nt, nz))
         geo(1:3, :, :) = xf; geo(4:6, :, :) = an
@@ -315,9 +363,10 @@ contains
             wz(i) = modulo(i, nz) + 1
         end do
         !$omp parallel default(shared) private(k0, i0, j0, &
-        !$omp i, j, di, dj, col, node, mi, mj, ii, jj, x0, y, ay, r, g, dg, eta, &
+        !$omp p, i, j, di, dj, col, node, mi, mj, ii, jj, x0, y, ay, r, g, dg, eta, &
         !$omp rho, w, ja, wij, row, srow, drow)
-        allocate (srow(op%n1), drow(op%n1))
+        ! one column of the buffers per source period
+        allocate (srow(op%n1, 0:op%nfp - 1), drow(op%n1, 0:op%nfp - 1))
         !$omp do schedule(dynamic, 8)
         do k0 = 1, op%n1
             srow = 0; drow = 0
@@ -326,7 +375,8 @@ contains
             ! smooth part (1 - eta) K by the trapezoidal rule
             do j = 1, nz
                 dj = wrap(j - j0, nz)
-                col = (mod(j - 1, op%np))*nt
+                p = (j - 1)/op%np
+                col = (j - 1 - p*op%np)*nt
                 do i = 1, nt
                     di = wrap(i - i0, nt)
                     rho = sqrt(real(di*di + dj*dj, dp))/r0
@@ -337,8 +387,8 @@ contains
                     call nystrom_laplace_kernels(r(1), r(2), r(3), nf(1, i, j), &
                                                  nf(2, i, j), nf(3, i, j), g, dg)
                     w = (1 - eta)*op%ht*op%hz*jf(i, j)
-                    srow(col + i) = srow(col + i) + w*g
-                    drow(col + i) = drow(col + i) + w*dg
+                    srow(col + i, p) = srow(col + i, p) + w*g
+                    drow(col + i, p) = drow(col + i, p) + w*dg
                 end do
             end do
             ! singular part eta K by the polar rule about the target
@@ -362,21 +412,31 @@ contains
                 w = wpol(node)*ja
                 do mj = 1, q
                     jj = wz(j0 + oj(node) + mj - 2)
-                    col = (mod(jj - 1, op%np))*nt
+                    p = (jj - 1)/op%np
+                    col = (jj - 1 - p*op%np)*nt
                     do mi = 1, q
                         ii = wt(i0 + oi(node) + mi - 2)
                         wij = w*wi(mi, node)*wj(mj, node)
-                        srow(col + ii) = srow(col + ii) + wij*g
-                        drow(col + ii) = drow(col + ii) + wij*dg
+                        srow(col + ii, p) = srow(col + ii, p) + wij*g
+                        drow(col + ii, p) = drow(col + ii, p) + wij*dg
                     end do
                 end do
             end do
-            st(:, k0) = srow; dtr(:, k0) = drow
+            if (present(phase)) then
+                cst(:, k0) = matmul(srow, phase); cdt(:, k0) = matmul(drow, phase)
+            else
+                st(:, k0) = sum(srow, 2); dtr(:, k0) = sum(drow, 2)
+            end if
         end do
         !$omp end do
         !$omp end parallel
-        op%single = transpose(st)
-        op%double = transpose(dtr)
+        if (present(phase)) then
+            op%family_single = transpose(cst)
+            op%family_double = transpose(cdt)
+        else
+            op%single = transpose(st)
+            op%double = transpose(dtr)
+        end if
     end subroutine
 
     subroutine setup_matrix_free(op, xf, nf, jf, r0, gx, gw, na, q)
@@ -609,6 +669,23 @@ contains
         call real_gmres(a, rhs/scale, x, tol, 500, min(op%n1, 100), info, iters, res)
         x = x*scale
         if (info /= KRYLOV_OK) status = TNYS_SINGULAR
+    end subroutine
+
+    subroutine toroidal_nystrom_family_neumann(op, g, u, status)
+        ! Columns u from the Neumann data g = du/dn on the grid of one period,
+        ! both with the phase of the family of op between the periods.
+        type(toroidal_nystrom_t), intent(in) :: op
+        complex(dp), intent(in) :: g(:, :)
+        complex(dp), intent(out) :: u(:, :)
+        integer, intent(out) :: status
+        integer :: info
+        status = TNYS_BAD_INPUT
+        if (.not. allocated(op%family_factors)) return
+        if (size(g, 1) /= op%n1 .or. any(shape(u) /= shape(g))) return
+        u = -matmul(op%family_single, g)
+        call zgetrs('N', op%n1, size(g, 2), op%family_factors, op%n1, op%pivots, u, &
+            op%n1, info)
+        status = merge(TNYS_OK, TNYS_SINGULAR, info == 0)
     end subroutine
 
     subroutine toroidal_nystrom_exterior_neumann(op, g, u, status, tol)
