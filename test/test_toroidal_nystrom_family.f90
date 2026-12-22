@@ -3,18 +3,21 @@ program test_toroidal_nystrom_family
     ! periods.
     ! 1. Stellarator surface, nfp = 3: the monopole inside the surface and its
     !    rotated copies with strengths phase**p have an exact exterior field.
+    !    With a second surface around it, monopoles outside that surface join
+    !    and Neumann data on both surfaces give the field between them.
     ! 2. Axisymmetric torus cut into 5 periods: exp(2 i zeta) belongs to the
     !    family 2, and -3 to the same one. Reference: the axisymmetric operator
     !    of fortfem_toroidal_mode_nystrom, a different kernel and quadrature.
     use fortfem_kinds, only: dp
     use fortfem_toroidal_nystrom, only: toroidal_nystrom_t, toroidal_nystrom_build, &
-        toroidal_nystrom_family_neumann, TNYS_OK
+        toroidal_nystrom_family_neumann, toroidal_nystrom_family_annulus, TNYS_OK, &
+        TNYS_BAD_INPUT
     use fortfem_toroidal_mode_nystrom, only: toroidal_mode_nystrom_t, &
         toroidal_mode_nystrom_build, toroidal_mode_nystrom_exterior_neumann
     implicit none
     real(dp), parameter :: pi = acos(-1.0_dp)
     real(dp) :: coarse, fine, mode
-    integer :: n0
+    integer :: n0, st
     do n0 = 0, 2
         coarse = monopoles(n0, 24, 12); fine = monopoles(n0, 36, 18)
         write (*, '(a,i2,2es10.2)') 'stellarator family, error on two grids', n0, &
@@ -22,6 +25,17 @@ program test_toroidal_nystrom_family
         ! family 0, the real operator's case, falls from 2.5e-2 to 3.7e-3
         if (fine > 8.0e-3_dp .or. fine > coarse/4) error stop 'monopoles'
     end do
+    do n0 = 1, 2
+        coarse = annulus(n0, 36, 18, 2.5_dp, st); fine = annulus(n0, 54, 27, 2.5_dp, st)
+        write (*, '(a,i2,2es10.2)') 'between two surfaces, error on two grids', n0, &
+            coarse, fine
+        if (st /= TNYS_OK .or. fine > 8.0e-3_dp .or. fine > coarse/4) &
+            error stop 'annulus'
+    end do
+    fine = annulus(1, 24, 12, 1.2_dp, st)
+    if (st /= TNYS_BAD_INPUT) error stop 'surfaces closer than the grid accepted'
+    fine = annulus(0, 24, 12, 2.5_dp, st)
+    if (st /= TNYS_BAD_INPUT) error stop 'singular family 0 accepted'
     do n0 = -3, 2, 5
         mode = axisymmetric(n0)
         write (*, '(a,i3,es10.2)') 'torus family against mode operator', n0, mode
@@ -59,6 +73,57 @@ contains
         end do
         call toroidal_nystrom_family_neumann(op, g, u, st)
         if (st /= TNYS_OK) error stop 'solve'
+        err = maxval(abs(u - exact))/maxval(abs(exact))
+    end function
+
+    real(dp) function annulus(n0, nt, np, scale, st) result(err)
+        ! The second surface has the cross section times scale. One monopole
+        ! per period inside the inner surface, one outside the outer.
+        integer, intent(in) :: n0, nt, np
+        real(dp), intent(in) :: scale
+        integer, intent(out) :: st
+        integer, parameter :: nfp = 3
+        real(dp), parameter :: source(3, 2) = reshape([4.2_dp, 0.0_dp, 0.1_dp, &
+            8.5_dp, 0.5_dp, 0.8_dp], [3, 2])
+        type(toroidal_nystrom_t) :: op(2)
+        real(dp) :: x(3, nt*np), th, ze, a, d(3), y(3), r
+        complex(dp) :: g(nt*np, 1, 2), u(nt*np, 1, 2), exact(nt*np, 1, 2), c
+        integer :: i, j, k, l, p, q
+        err = huge(1.0_dp)
+        do l = 1, 2
+            do j = 1, np
+                ze = 2*pi*(j - 1)/(np*nfp)
+                do i = 1, nt
+                    th = 2*pi*(i - 1)/nt
+                    a = merge(1.0_dp, scale, l == 1)
+                    r = 4 + a*(cos(th) + 0.3_dp*cos(th - nfp*ze))
+                    x(:, i + (j - 1)*nt) = [r*cos(ze), r*sin(ze), &
+                        a*(sin(th) - 0.3_dp*sin(th - nfp*ze))]
+                end do
+            end do
+            call toroidal_nystrom_build(op(l), x, nt, np, nfp, st, family=n0)
+            if (st /= TNYS_OK) error stop 'build'
+        end do
+        g = 0; exact = 0
+        do l = 1, 2
+            do k = 1, nt*np
+                do p = 0, nfp - 1
+                    a = 2*pi*p/nfp
+                    do q = 1, 2
+                        c = q*exp(cmplx(0, n0*a, dp))
+                        y = [source(1, q)*cos(a) - source(2, q)*sin(a), &
+                            source(1, q)*sin(a) + source(2, q)*cos(a), source(3, q)]
+                        d = op(l)%x(:, k) - y
+                        exact(k, 1, l) = exact(k, 1, l) + c/norm2(d)
+                        g(k, 1, l) = g(k, 1, l) &
+                            - c*dot_product(d, op(l)%normal(:, k))/norm2(d)**3
+                    end do
+                end do
+            end do
+        end do
+        call toroidal_nystrom_family_annulus(op(1), op(2), g(:, :, 1), g(:, :, 2), &
+            u(:, :, 1), u(:, :, 2), st)
+        if (st /= TNYS_OK) return
         err = maxval(abs(u - exact))/maxval(abs(exact))
     end function
 
