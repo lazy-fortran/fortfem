@@ -16,8 +16,9 @@ program test_toroidal_nystrom_family
         toroidal_mode_nystrom_build, toroidal_mode_nystrom_exterior_neumann
     implicit none
     real(dp), parameter :: pi = acos(-1.0_dp)
+    real(dp), parameter :: gap(2) = [1.4_dp, 1.1_dp]
     real(dp) :: coarse, fine, mode
-    integer :: n0, st
+    integer :: i, n0, st
     do n0 = 0, 2
         coarse = monopoles(n0, 24, 12); fine = monopoles(n0, 36, 18)
         write (*, '(a,i2,2es10.2)') 'stellarator family, error on two grids', n0, &
@@ -32,11 +33,15 @@ program test_toroidal_nystrom_family
         if (st /= TNYS_OK .or. fine > 8.0e-3_dp .or. fine > coarse/4) &
             error stop 'annulus'
     end do
-    ! The surfaces 0.28 apart, a third of the coarse grid spacing.
-    coarse = annulus(1, 36, 18, 1.4_dp, st); fine = annulus(1, 54, 27, 1.4_dp, st)
-    write (*, '(a,2es10.2)') 'close surfaces, error on two grids   ', coarse, fine
-    if (st /= TNYS_OK .or. fine > 8.0e-3_dp .or. fine > coarse/4) &
-        error stop 'close surfaces'
+    ! Surfaces 0.28 and 0.07 apart, a third and a twelfth of the coarse
+    ! toroidal grid spacing.
+    do i = 1, 2
+        coarse = annulus(1, 36, 18, gap(i), st); fine = annulus(1, 54, 27, gap(i), st)
+        write (*, '(a,f5.2,2es10.2)') 'close surfaces, error on two grids', gap(i), &
+            coarse, fine
+        if (st /= TNYS_OK .or. fine > 8.0e-3_dp .or. fine > coarse/4) &
+            error stop 'close surfaces'
+    end do
     fine = annulus(1, 24, 12, 1.01_dp, st)
     if (st /= TNYS_BAD_INPUT) error stop 'surfaces closer than the grid accepted'
     fine = annulus(0, 24, 12, 2.5_dp, st)
