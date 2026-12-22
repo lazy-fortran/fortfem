@@ -29,6 +29,13 @@ module fortfem_toroidal_nystrom
     ! the next, such as exp(i (m theta + n zeta)) with n = n0 mod nfp, stay in
     ! that class. With family = n0 the periods are summed with this phase and
     ! the operators are complex.
+    !
+    ! Two surfaces, P inside W: u harmonic between them with du/dn = g on both,
+    ! n out of the region enclosed by the surface itself. Green's representation
+    !     u = D_P u_P - S_P g_P - D_W u_W + S_W g_W
+    ! and the jumps on P from outside and on W from inside give
+    !     (1/2 - K_PP) u_P + K_PW u_W = -S_PP g_P + S_PW g_W,
+    !     -K_WP u_P + (1/2 + K_WW) u_W = -S_WP g_P + S_WW g_W.
     use fortfem_kinds, only: dp
     use fortnum_quadrature, only: gauss_legendre
     use fortnum_krylov, only: real_linear_operator_t, real_gmres, KRYLOV_OK
@@ -52,7 +59,7 @@ module fortfem_toroidal_nystrom
     public :: toroidal_nystrom_exterior_dirichlet, toroidal_nystrom_dirichlet_to_neumann
     public :: toroidal_nystrom_periodic_derivative
     public :: toroidal_nystrom_solve, toroidal_nystrom_operator_jvp
-    public :: toroidal_nystrom_family_neumann
+    public :: toroidal_nystrom_family_neumann, toroidal_nystrom_family_annulus
     public :: toroidal_nystrom_solve_many, toroidal_nystrom_operator_jvp_many
     public :: toroidal_nystrom_surface_gradient_jvp, toroidal_nystrom_surface_gradient_jvp_many
     public :: toroidal_nystrom_operator_jvp_transpose_many
@@ -116,6 +123,8 @@ module fortfem_toroidal_nystrom
 
     type :: toroidal_nystrom_t
         integer :: nt = 0, np = 0, nfp = 1, nz = 0, n1 = 0
+        ! n0 of the family of the phased operators
+        integer :: family = 0
         ! +1 if d/dtheta x d/dzeta points out of the enclosed region, else -1
         real(dp) :: ht = 0, hz = 0, orientation = 1
         ! points, tangents d/dtheta and d/dzeta, outward unit normal and area
@@ -263,6 +272,7 @@ contains
         if (present(matrix_free)) op%matrix_free = matrix_free
         if (present(family)) then
             if (op%matrix_free) return
+            op%family = family
             call assemble(op, xf, tf, zf, nf, jf, radius, gx, gw, na, q, &
                 [(exp(cmplx(0, 2*pi*modulo(family*p, nfp)/nfp, dp)), p = 0, nfp - 1)])
             allocate (op%pivots(op%n1))
@@ -686,6 +696,91 @@ contains
         call zgetrs('N', op%n1, size(g, 2), op%family_factors, op%n1, op%pivots, u, &
             op%n1, info)
         status = merge(TNYS_OK, TNYS_SINGULAR, info == 0)
+    end subroutine
+
+    subroutine toroidal_nystrom_family_annulus(inner, outer, g_inner, g_outer, &
+                                               u_inner, u_outer, status)
+        ! Traces u on both surfaces of the harmonic function between them from
+        ! its Neumann data there. inner and outer hold the same family, not
+        ! that of the constants, for which the problem is singular. The kernels
+        ! between the surfaces take the trapezoidal rule, so the surfaces must
+        ! be more than one grid spacing apart: the error is about
+        ! exp(-2 pi distance/spacing).
+        type(toroidal_nystrom_t), intent(in) :: inner, outer
+        complex(dp), intent(in) :: g_inner(:, :), g_outer(:, :)
+        complex(dp), intent(out) :: u_inner(:, :), u_outer(:, :)
+        integer, intent(out) :: status
+        complex(dp), allocatable :: a(:, :), b(:, :), s_pw(:, :), s_wp(:, :)
+        complex(dp), allocatable :: k_pw(:, :), k_wp(:, :)
+        integer, allocatable :: pivots(:)
+        integer :: n, m, i, info
+        real(dp) :: ratio
+        status = TNYS_BAD_INPUT
+        if (.not. (allocated(inner%family_single) .and. allocated(outer%family_single))) &
+            return
+        if (inner%nfp /= outer%nfp .or. modulo(inner%family, inner%nfp) == 0) return
+        if (modulo(inner%family - outer%family, inner%nfp) /= 0) return
+        n = inner%n1; m = outer%n1
+        if (size(g_inner, 1) /= n .or. size(g_outer, 1) /= m) return
+        if (size(g_inner, 2) /= size(g_outer, 2)) return
+        if (any(shape(u_inner) /= shape(g_inner))) return
+        if (any(shape(u_outer) /= shape(g_outer))) return
+        call cross_layers(outer, inner%x, s_pw, k_pw, ratio)
+        if (ratio < 1) return
+        call cross_layers(inner, outer%x, s_wp, k_wp, ratio)
+        if (ratio < 1) return
+        allocate (a(n + m, n + m), b(n + m, size(g_inner, 2)), pivots(n + m))
+        a(:n, :n) = -inner%family_double; a(:n, n+1:) = k_pw
+        a(n+1:, :n) = -k_wp; a(n+1:, n+1:) = outer%family_double
+        do i = 1, n + m
+            a(i, i) = a(i, i) + 0.5_dp
+        end do
+        b(:n, :) = matmul(s_pw, g_outer) - matmul(inner%family_single, g_inner)
+        b(n+1:, :) = matmul(outer%family_single, g_outer) - matmul(s_wp, g_inner)
+        call zgetrf(n + m, n + m, a, n + m, pivots, info)
+        status = TNYS_SINGULAR
+        if (info /= 0) return
+        call zgetrs('N', n + m, size(b, 2), a, n + m, pivots, b, n + m, info)
+        if (info /= 0) return
+        u_inner = b(:n, :); u_outer = b(n+1:, :)
+        status = TNYS_OK
+    end subroutine
+
+    subroutine cross_layers(op, x, single, double, ratio)
+        ! Phased single and double layer of the surface of op at points x off
+        ! it, by the trapezoidal rule. ratio: smallest distance over the
+        ! larger grid spacing at the nearest source.
+        type(toroidal_nystrom_t), intent(in) :: op
+        real(dp), intent(in) :: x(:, :)
+        complex(dp), allocatable, intent(out) :: single(:, :), double(:, :)
+        real(dp), intent(out) :: ratio
+        complex(dp) :: phase
+        real(dp) :: r(3), normal(3), area, spacing, g, dg
+        integer :: i, j, k, p, col
+        allocate (single(size(x, 2), op%n1), double(size(x, 2), op%n1))
+        single = 0; double = 0
+        ratio = huge(1.0_dp)
+        !$omp parallel do default(shared) reduction(min: ratio) &
+        !$omp private(i, j, k, p, col, phase, r, normal, area, spacing, g, dg)
+        do col = 1, op%n1
+            i = mod(col - 1, op%nt) + 1; j = (col - 1)/op%nt + 1
+            area = op%jac(col)
+            spacing = max(op%ht*norm2(op%xt(:, col)), op%hz*norm2(op%xz(:, col)))
+            do p = 0, op%nfp - 1
+                phase = op%ht*op%hz*area*exp(cmplx(0, &
+                    2*pi*modulo(op%family*p, op%nfp)/op%nfp, dp))
+                normal = op%af(:, i, j + p*op%np)/area
+                do k = 1, size(x, 2)
+                    r = x(:, k) - op%xf(:, i, j + p*op%np)
+                    ratio = min(ratio, norm2(r)/spacing)
+                    call nystrom_laplace_kernels(r(1), r(2), r(3), normal(1), &
+                        normal(2), normal(3), g, dg)
+                    single(k, col) = single(k, col) + phase*g
+                    double(k, col) = double(k, col) + phase*dg
+                end do
+            end do
+        end do
+        !$omp end parallel do
     end subroutine
 
     subroutine toroidal_nystrom_exterior_neumann(op, g, u, status, tol)
