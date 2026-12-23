@@ -26,7 +26,7 @@ program test_toroidal_nystrom_family
         ! family 0, the real operator's case, falls from 2.5e-2 to 3.7e-3
         if (fine > 8.0e-3_dp .or. fine > coarse/4) error stop 'monopoles'
     end do
-    do n0 = 1, 2
+    do n0 = 0, 2
         coarse = annulus(n0, 36, 18, 2.5_dp, st); fine = annulus(n0, 54, 27, 2.5_dp, st)
         write (*, '(a,i2,2es10.2)') 'between two surfaces, error on two grids', n0, &
             coarse, fine
@@ -44,8 +44,6 @@ program test_toroidal_nystrom_family
     end do
     fine = annulus(1, 24, 12, 1.01_dp, st)
     if (st /= TNYS_BAD_INPUT) error stop 'surfaces closer than the grid accepted'
-    fine = annulus(0, 24, 12, 2.5_dp, st)
-    if (st /= TNYS_BAD_INPUT) error stop 'singular family 0 accepted'
     do n0 = -3, 2, 5
         mode = axisymmetric(n0)
         write (*, '(a,i3,es10.2)') 'torus family against mode operator', n0, mode
@@ -134,6 +132,9 @@ contains
         call toroidal_nystrom_family_annulus(op(1), op(2), g(:, :, 1), g(:, :, 2), &
             u(:, :, 1), u(:, :, 2), st)
         if (st /= TNYS_OK) return
+        ! the constant of family 0: zero mean over both surfaces
+        if (n0 == 0) exact = exact - (sum(exact(:, 1, 1)*op(1)%jac) &
+            + sum(exact(:, 1, 2)*op(2)%jac))/(sum(op(1)%jac) + sum(op(2)%jac))
         err = maxval(abs(u - exact))/maxval(abs(exact))
     end function
 
