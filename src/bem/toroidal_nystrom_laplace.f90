@@ -701,9 +701,10 @@ contains
     subroutine toroidal_nystrom_family_annulus(inner, outer, g_inner, g_outer, &
                                                u_inner, u_outer, status)
         ! Traces u on both surfaces of the harmonic function between them from
-        ! its Neumann data there. inner and outer hold the same family, not
-        ! that of the constants, for which the problem is singular. Surfaces
-        ! closer than a twentieth of the grid spacing are rejected.
+        ! its Neumann data there. inner and outer hold the same family. In the
+        ! family of the constants the net flux of the data has to vanish, and u
+        ! has zero mean over both surfaces. Surfaces closer than a twentieth of
+        ! the grid spacing are rejected.
         type(toroidal_nystrom_t), intent(in) :: inner, outer
         complex(dp), intent(in) :: g_inner(:, :), g_outer(:, :)
         complex(dp), intent(out) :: u_inner(:, :), u_outer(:, :)
@@ -711,11 +712,12 @@ contains
         complex(dp), allocatable :: a(:, :), b(:, :), s_pw(:, :), s_wp(:, :)
         complex(dp), allocatable :: k_pw(:, :), k_wp(:, :)
         integer, allocatable :: pivots(:)
+        real(dp) :: area
         integer :: n, m, i, info
         status = TNYS_BAD_INPUT
         if (.not. (allocated(inner%family_single) .and. allocated(outer%family_single))) &
             return
-        if (inner%nfp /= outer%nfp .or. modulo(inner%family, inner%nfp) == 0) return
+        if (inner%nfp /= outer%nfp) return
         if (modulo(inner%family - outer%family, inner%nfp) /= 0) return
         n = inner%n1; m = outer%n1
         if (size(g_inner, 1) /= n .or. size(g_outer, 1) /= m) return
@@ -732,6 +734,17 @@ contains
         do i = 1, n + m
             a(i, i) = a(i, i) + 0.5_dp
         end do
+        if (modulo(inner%family, inner%nfp) == 0) then
+            ! The constants are the null space. Adding the mean to every row
+            ! removes it and leaves the solution of zero mean.
+            area = sum(inner%jac(:n)) + sum(outer%jac(:m))
+            do i = 1, n
+                a(:, i) = a(:, i) + inner%jac(i)/area
+            end do
+            do i = 1, m
+                a(:, n + i) = a(:, n + i) + outer%jac(i)/area
+            end do
+        end if
         b(:n, :) = matmul(s_pw, g_outer) - matmul(inner%family_single, g_inner)
         b(n+1:, :) = matmul(outer%family_single, g_outer) - matmul(s_wp, g_inner)
         call zgetrf(n + m, n + m, a, n + m, pivots, info)
