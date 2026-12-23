@@ -1370,6 +1370,8 @@ module fortfem_api
     use fortfem_laplace_galerkin_3d, only: &
         assemble_laplace_calderon_p1_p0_3d, &
         assemble_laplace_single_layer_p0_3d, &
+        assemble_laplace_single_layer_p0_block_3d, &
+        laplace_triangle_potential, &
         assemble_laplace_single_layer_p0_adaptive_3d, &
         solve_laplace_dirichlet_p0_3d
     use fortfem_laplace_bem_state_ad_3d, only: &
@@ -2452,6 +2454,8 @@ module fortfem_api
     public :: assemble_laplace_fem_bem_costabel_torus_curved_3d
     public :: solve_laplace_fem_bem_costabel_torus_curved_3d
     public :: assemble_laplace_single_layer_p0_3d
+    public :: assemble_laplace_single_layer_p0_block_3d
+    public :: laplace_triangle_potential
     public :: assemble_laplace_single_layer_p0_3d_jvp
     public :: assemble_laplace_single_layer_p0_3d_vjp
     public :: integrate_laplace_single_layer_regular_panel_pair_p0_3d

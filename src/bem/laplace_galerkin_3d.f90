@@ -7,9 +7,17 @@ module fortfem_laplace_galerkin_3d
     private
 
     public :: assemble_laplace_single_layer_p0_3d
+    public :: assemble_laplace_single_layer_p0_block_3d
+    public :: laplace_triangle_potential
     public :: assemble_laplace_single_layer_p0_adaptive_3d
     public :: assemble_laplace_calderon_p1_p0_3d
     public :: solve_laplace_dirichlet_p0_3d
+
+    type :: panel_t
+        real(dp) :: vertices(3, 3), center(3), radius
+        real(dp), allocatable :: points(:, :), weights(:)
+        real(dp), allocatable :: near_points(:, :), near_weights(:)
+    end type panel_t
 
 contains
 
@@ -303,6 +311,174 @@ contains
         end do
         status = 0
     end subroutine assemble_laplace_single_layer_p0_3d
+
+    subroutine assemble_laplace_single_layer_p0_block_3d( &
+            vertices, rows, columns, quadrature_degree, matrix, status)
+        !! Integrals of 1/(4 pi r) between the triangles rows and columns, which
+        !! may contain the same triangles. For pairs that touch or are close the
+        !! inner integral is exact, unlike in assemble_laplace_single_layer_p0_3d.
+        real(dp), intent(in) :: vertices(:, :)
+        integer, intent(in) :: rows(:, :), columns(:, :)
+        integer, intent(in) :: quadrature_degree
+        real(dp), allocatable, intent(out) :: matrix(:, :)
+        integer, intent(out) :: status
+
+        type(panel_t), allocatable :: row_panels(:), column_panels(:)
+        integer :: row, column
+
+        call build_panels(vertices, rows, quadrature_degree, row_panels, status)
+        if (status /= 0) return
+        call build_panels( &
+            vertices, columns, quadrature_degree, column_panels, status)
+        if (status /= 0) return
+        allocate(matrix(size(row_panels), size(column_panels)))
+        !$omp parallel do schedule(static) private(row)
+        do column = 1, size(column_panels)
+            do row = 1, size(row_panels)
+                matrix(row, column) = &
+                    panel_pair(row_panels(row), column_panels(column))
+            end do
+        end do
+    end subroutine assemble_laplace_single_layer_p0_block_3d
+
+    subroutine build_panels( &
+            vertices, triangles, quadrature_degree, panels, status)
+        real(dp), intent(in) :: vertices(:, :)
+        integer, intent(in) :: triangles(:, :), quadrature_degree
+        type(panel_t), allocatable, intent(out) :: panels(:)
+        integer, intent(out) :: status
+
+        integer, parameter :: near_degree = 6
+        real(dp), allocatable :: eta(:), weights(:), xi(:)
+        real(dp), allocatable :: near_eta(:), near_weights(:), near_xi(:)
+        real(dp) :: jacobian
+        integer :: panel, point
+
+        status = 1
+        if (.not. valid_surface(vertices, triangles)) return
+        if (quadrature_degree < 1) return
+        call triangle_duffy_quadrature(quadrature_degree, xi, eta, weights, status)
+        if (status /= 0) return
+        call triangle_duffy_quadrature(max(quadrature_degree, near_degree), &
+            near_xi, near_eta, near_weights, status)
+        if (status /= 0) return
+        status = 1
+        allocate(panels(size(triangles, 2)))
+        do panel = 1, size(panels)
+            associate (current => panels(panel))
+                current%vertices = vertices(:, triangles(:, panel))
+                jacobian = 2.0_dp*triangle_area(current%vertices)
+                if (jacobian <= 0.0_dp) return
+                current%center = sum(current%vertices, 2)/3.0_dp
+                current%radius = 0.0_dp
+                do point = 1, 3
+                    current%radius = max(current%radius, &
+                        norm2(current%vertices(:, point) - current%center))
+                end do
+                current%weights = jacobian*weights
+                current%near_weights = jacobian*near_weights
+                allocate(current%points(3, size(weights)))
+                do point = 1, size(weights)
+                    current%points(:, point) = triangle_point( &
+                        current%vertices, xi(point), eta(point))
+                end do
+                allocate(current%near_points(3, size(near_weights)))
+                do point = 1, size(near_weights)
+                    current%near_points(:, point) = triangle_point( &
+                        current%vertices, near_xi(point), near_eta(point))
+                end do
+            end associate
+        end do
+        status = 0
+    end subroutine build_panels
+
+    pure function panel_pair(first, second) result(value)
+        type(panel_t), intent(in) :: first, second
+        real(dp) :: value
+
+        real(dp), parameter :: near_distance = 3.0_dp
+        real(dp) :: potential, row
+        integer :: i, j
+
+        value = 0.0_dp
+        if (norm2(first%center - second%center) < &
+            near_distance*(first%radius + second%radius)) then
+            ! The kernel varies too fast for a product rule here. The inner
+            ! integral is exact, and the mean of both orders is symmetric.
+            do i = 1, size(first%near_weights)
+                call laplace_triangle_potential( &
+                    first%near_points(:, i), second%vertices, potential)
+                value = value + 0.5_dp*first%near_weights(i)*potential
+            end do
+            do i = 1, size(second%near_weights)
+                call laplace_triangle_potential( &
+                    second%near_points(:, i), first%vertices, potential)
+                value = value + 0.5_dp*second%near_weights(i)*potential
+            end do
+        else
+            do i = 1, size(first%weights)
+                row = 0.0_dp
+                do j = 1, size(second%weights)
+                    row = row + second%weights(j)/sqrt( &
+                        (first%points(1, i) - second%points(1, j))**2 + &
+                        (first%points(2, i) - second%points(2, j))**2 + &
+                        (first%points(3, i) - second%points(3, j))**2)
+                end do
+                value = value + first%weights(i)*row
+            end do
+            value = value/(4.0_dp*acos(-1.0_dp))
+        end if
+    end function panel_pair
+
+    pure subroutine laplace_triangle_potential( &
+            point, vertices, potential, gradient)
+        !! Integral of 1/(4 pi |point - y|) over a flat triangle and its gradient
+        !! with respect to point, both in closed form. On the triangle the normal
+        !! part of the gradient is the mean of both sides, on its edges the
+        !! gradient is infinite.
+        real(dp), intent(in) :: point(3), vertices(3, 3)
+        real(dp), intent(out) :: potential
+        real(dp), intent(out), optional :: gradient(3)
+
+        real(dp) :: angle, distance, end_length, first(3), height, length
+        real(dp) :: logarithm, normal(3), outward(3), rows(3), second(3)
+        real(dp) :: solid_angle, start_length, tangent(3)
+        integer :: edge
+
+        normal = cross_product(vertices(:, 2) - vertices(:, 1), &
+            vertices(:, 3) - vertices(:, 1))
+        normal = normal/norm2(normal)
+        height = dot_product(point - vertices(:, 1), normal)
+        potential = 0.0_dp
+        rows = 0.0_dp
+        solid_angle = 0.0_dp
+        do edge = 1, 3
+            first = vertices(:, edge) - point
+            second = vertices(:, modulo(edge, 3) + 1) - point
+            length = norm2(second - first)
+            tangent = (second - first)/length
+            outward = cross_product(tangent, normal)
+            distance = dot_product(first, outward)
+            start_length = norm2(first)
+            end_length = norm2(second)
+            ! On the edge itself its distance removes the infinite logarithm.
+            logarithm = log((start_length + end_length + length)/ &
+                max(start_length + end_length - length, &
+                epsilon(1.0_dp)*length))
+            angle = atan2(distance*dot_product(second, tangent), &
+                distance**2 + height**2 + abs(height)*end_length) - &
+                atan2(distance*dot_product(first, tangent), &
+                distance**2 + height**2 + abs(height)*start_length)
+            potential = potential + distance*logarithm - abs(height)*angle
+            rows = rows + outward*logarithm
+            solid_angle = solid_angle + angle
+        end do
+        potential = potential/(4.0_dp*acos(-1.0_dp))
+        if (.not. present(gradient)) return
+        if (height == 0.0_dp) solid_angle = 0.0_dp
+        gradient = -(rows + sign(solid_angle, height)*normal)/ &
+            (4.0_dp*acos(-1.0_dp))
+    end subroutine laplace_triangle_potential
 
     pure function singular_triangle_potential(point, vertices) result(value)
         real(dp), intent(in) :: point(3), vertices(3, 3)
