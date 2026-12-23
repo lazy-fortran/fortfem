@@ -375,6 +375,8 @@ module fortfem_boundary
     use fortfem_laplace_galerkin_3d, only: &
         assemble_laplace_calderon_p1_p0_3d, &
         assemble_laplace_single_layer_p0_3d, &
+        assemble_laplace_single_layer_p0_block_3d, &
+        laplace_triangle_potential, &
         assemble_laplace_single_layer_p0_adaptive_3d, &
         solve_laplace_dirichlet_p0_3d
     use fortfem_laplace_panel_pair_3d, only: &
@@ -647,6 +649,8 @@ module fortfem_boundary
     public :: solve_helmholtz_dirichlet_p0_3d_vjp
     public :: assemble_helmholtz_calderon_p1_p0_3d
     public :: assemble_laplace_single_layer_p0_3d
+    public :: assemble_laplace_single_layer_p0_block_3d
+    public :: laplace_triangle_potential
     public :: assemble_laplace_single_layer_p0_adaptive_3d
     public :: assemble_laplace_single_layer_p0_3d_jvp
     public :: assemble_laplace_single_layer_p0_3d_vjp
