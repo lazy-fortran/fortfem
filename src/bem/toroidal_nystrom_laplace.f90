@@ -692,7 +692,8 @@ contains
         status = TNYS_BAD_INPUT
         if (.not. allocated(op%family_factors)) return
         if (size(g, 1) /= op%n1 .or. any(shape(u) /= shape(g))) return
-        u = -matmul(op%family_single, g)
+        call zgemm('N', 'N', op%n1, size(g, 2), op%n1, (-1.0_dp, 0.0_dp), op%family_single, &
+            op%n1, g, op%n1, (0.0_dp, 0.0_dp), u, op%n1)
         call zgetrs('N', op%n1, size(g, 2), op%family_factors, op%n1, op%pivots, u, &
             op%n1, info)
         status = merge(TNYS_OK, TNYS_SINGULAR, info == 0)
@@ -713,7 +714,7 @@ contains
         complex(dp), allocatable :: k_pw(:, :), k_wp(:, :)
         integer, allocatable :: pivots(:)
         real(dp) :: area
-        integer :: n, m, i, info
+        integer :: n, m, i, info, columns
         status = TNYS_BAD_INPUT
         if (.not. (allocated(inner%family_single) .and. allocated(outer%family_single))) &
             return
@@ -745,8 +746,15 @@ contains
                 a(:, n + i) = a(:, n + i) + outer%jac(i)/area
             end do
         end if
-        b(:n, :) = matmul(s_pw, g_outer) - matmul(inner%family_single, g_inner)
-        b(n+1:, :) = matmul(outer%family_single, g_outer) - matmul(s_wp, g_inner)
+        columns = size(g_inner, 2)
+        call zgemm('N', 'N', n, columns, m, (1.0_dp, 0.0_dp), s_pw, n, g_outer, m, &
+            (0.0_dp, 0.0_dp), b, n + m)
+        call zgemm('N', 'N', n, columns, n, (-1.0_dp, 0.0_dp), inner%family_single, n, &
+            g_inner, n, (1.0_dp, 0.0_dp), b, n + m)
+        call zgemm('N', 'N', m, columns, m, (1.0_dp, 0.0_dp), outer%family_single, m, &
+            g_outer, m, (0.0_dp, 0.0_dp), b(n + 1, 1), n + m)
+        call zgemm('N', 'N', m, columns, n, (-1.0_dp, 0.0_dp), s_wp, m, g_inner, n, &
+            (1.0_dp, 0.0_dp), b(n + 1, 1), n + m)
         call zgetrf(n + m, n + m, a, n + m, pivots, info)
         status = TNYS_SINGULAR
         if (info /= 0) return
