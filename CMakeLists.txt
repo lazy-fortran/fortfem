@@ -246,7 +246,7 @@ if(NOT TARGET fortsparse)
     endif()
     FetchContent_Declare(fortsparse
         GIT_REPOSITORY https://github.com/lazy-fortran/fortsparse.git
-        GIT_TAG 5631eee4be009b9e2a77e318702888c224ea5cc4
+        GIT_TAG c7827d9205307d8875d7e0c473899ae59d185a42
         GIT_SHALLOW FALSE)
     FetchContent_MakeAvailable(fortsparse)
 endif()
