@@ -1,6 +1,7 @@
 program test_laplace_triangle_potential
     use check, only: check_condition, check_summary
-    use fortfem_boundary, only: assemble_laplace_single_layer_p0_block_3d, laplace_triangle_potential
+    use fortfem_boundary, only: assemble_laplace_single_layer_p0_block_3d, &
+        laplace_single_layer_p0_vertex_gradient_3d, laplace_triangle_potential
     use fortfem_kinds, only: dp
     use fortfem_triangle_duffy_quadrature, only: triangle_duffy_quadrature
     implicit none
@@ -75,8 +76,43 @@ program test_laplace_triangle_potential
     call check_condition(status == 0 .and. &
         abs(sum(matrix)/parallel_squares(10.0_dp) - 1.0_dp) < 1.0e-5_dp, &
         "Energy between two distant squares")
+    call vertex_derivatives()
     call check_summary("Laplace triangle potential")
 contains
+
+    subroutine vertex_derivatives()
+        real(dp) :: change(3, 8), factors(2, 4), moved(3, 8), slope(3, 3), sums(2)
+        real(dp), allocatable :: pull(:, :)
+        integer :: k, side
+        integer, parameter :: columns(3, 4) = reshape([1, 2, 3, 1, 3, 4, &
+            5, 6, 7, 5, 7, 8], [3, 4])
+
+        change = reshape([(sin(1.7_dp*k), k=1, 24)], [3, 8])
+        call laplace_triangle_potential(point, triangle, potential, gradient, slope)
+        call check_condition(norm2(sum(slope, 2) + gradient) < &
+            1.0e-13_dp*norm2(gradient), &
+            "A shift of triangle and point together keeps the potential")
+        call laplace_triangle_potential(point, triangle + step*change(:, :3), above)
+        call laplace_triangle_potential(point, triangle - step*change(:, :3), below)
+        call check_condition(abs((above - below)/(2.0_dp*step) - &
+            sum(slope*change(:, :3))) < 1.0e-9_dp, &
+            "Potential of a deformed triangle")
+        ! Square with itself, bent out of its plane, and with a near and a far one
+        factors = reshape([(cos(0.9_dp*k), k=1, 8)], [2, 4])
+        do k = 1, 2
+            moved = merge(vertices, far, k == 1) + 0.1_dp*cos(3.0_dp*change)
+            call laplace_single_layer_p0_vertex_gradient_3d( &
+                moved, square, columns, 2, factors, pull, status)
+            do side = 1, 2
+                call assemble_laplace_single_layer_p0_block_3d(moved + &
+                    (3 - 2*side)*step*change, square, columns, 2, matrix, status)
+                sums(side) = sum(factors*matrix)
+            end do
+            call check_condition(status == 0 .and. abs((sums(1) - sums(2))/ &
+                (2.0_dp*step) - sum(pull*change)) < 1.0e-8_dp, &
+                "Integrals between deformed triangles")
+        end do
+    end subroutine vertex_derivatives
 
     !! Integral of 1/(4 pi r) between two unit squares at the distance d,
     !! 4 int (1 - x)(1 - y)/sqrt(x^2 + y^2 + d^2) over the unit square.
