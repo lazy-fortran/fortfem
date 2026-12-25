@@ -2,5 +2,5 @@
 # sibling fortfront and fortgen checkouts (path dependencies), so all three
 # are pinned. generate.sh refuses to run against any other revision.
 fortad 982fadd6e5c6a523e9123d03e91e499a5183a28f
-fortfront afc4788c4777a1dbe563308e2f40e08d55a2a327
+fortfront 06f909ac0021b7312f100e38d8e3bd9fe1847356
 fortgen ea422bb282ba26dd39341c3f96f727d5892a8ede

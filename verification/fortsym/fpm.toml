@@ -14,7 +14,7 @@ implicit-external = false
 source-form = "free"
 
 [dependencies]
-fortsym = { git = "https://github.com/lazy-fortran/fortsym.git", rev = "1f6786648448c2d2610b56865eb289f602037f1f" }
+fortsym = { git = "https://github.com/lazy-fortran/fortsym.git", rev = "2dfc5a5de973fec028a744829f0f7012ff675290" }
 
 [[executable]]
 name = "verify_polar_complex"

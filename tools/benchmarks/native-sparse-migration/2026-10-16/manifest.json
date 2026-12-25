@@ -1,7 +1,7 @@
 {
   "fortfem_baseline": "72a2c44bac62d61f08541359c79590b1dfcf99ab",
   "fortfem_native": "4ed292ffac67d6d8dc7357e93942493b9a01d6c3",
-  "fortsparse_shared": "0149208e2450025106ce9c91c8ff728ca43179c7",
+  "fortsparse_shared": "b6eb06676fd2354e05e0689d98cc543f3e5d8a85",
   "drivers_source": "72a2c44bac62d61f08541359c79590b1dfcf99ab",
   "compiler": "GNU Fortran16.2.1 20260810",
   "fortran_release_flags": "-O2 -g -fcheck=all -fbacktrace",
