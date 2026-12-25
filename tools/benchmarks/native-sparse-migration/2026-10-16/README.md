@@ -5,7 +5,7 @@ Measured 2026-10-16 on an AMD Ryzen 9 5950X, GNU Fortran 16.2.1
 
 - Baseline FortFEM `72a2c44bac62d61f08541359c79590b1dfcf99ab`.
 - Native FortFEM `4ed292ffac67d6d8dc7357e93942493b9a01d6c3`.
-- Both use FortSparse `0149208e2450025106ce9c91c8ff728ca43179c7` to
+- Both use FortSparse `b6eb06676fd2354e05e0689d98cc543f3e5d8a85` to
   isolate the migration. The older FortSparse revisions originally declared
   by baseline CMake/fpm were not measured.
 - Both compile the exact original baseline test sources. The original adapter
