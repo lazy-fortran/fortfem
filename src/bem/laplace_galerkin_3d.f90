@@ -8,6 +8,7 @@ module fortfem_laplace_galerkin_3d
 
     public :: assemble_laplace_single_layer_p0_3d
     public :: assemble_laplace_single_layer_p0_block_3d
+    public :: laplace_single_layer_p0_vertex_gradient_3d
     public :: laplace_triangle_potential
     public :: assemble_laplace_single_layer_p0_adaptive_3d
     public :: assemble_laplace_calderon_p1_p0_3d
@@ -341,6 +342,48 @@ contains
         end do
     end subroutine assemble_laplace_single_layer_p0_block_3d
 
+    subroutine laplace_single_layer_p0_vertex_gradient_3d( &
+            vertices, rows, columns, quadrature_degree, factors, gradient, status)
+        !! Gradient of sum(factors*matrix) with respect to the vertices, matrix
+        !! that of assemble_laplace_single_layer_p0_block_3d.
+        real(dp), intent(in) :: vertices(:, :)
+        integer, intent(in) :: rows(:, :), columns(:, :)
+        integer, intent(in) :: quadrature_degree
+        real(dp), intent(in) :: factors(:, :)
+        real(dp), allocatable, intent(out) :: gradient(:, :)
+        integer, intent(out) :: status
+
+        type(panel_t), allocatable :: row_panels(:), column_panels(:)
+        real(dp) :: first(3, 3), second(3, 3)
+        integer :: column, corner, row
+
+        call build_panels(vertices, rows, quadrature_degree, row_panels, status)
+        if (status /= 0) return
+        call build_panels( &
+            vertices, columns, quadrature_degree, column_panels, status)
+        if (status /= 0) return
+        status = 1
+        if (any(shape(factors) /= [size(rows, 2), size(columns, 2)])) return
+        allocate(gradient(3, size(vertices, 2)), source=0.0_dp)
+        !$omp parallel do schedule(static) private(row, corner, first, second) &
+        !$omp reduction(+: gradient)
+        do column = 1, size(column_panels)
+            do row = 1, size(row_panels)
+                call panel_pair_gradient(row_panels(row), &
+                    column_panels(column), first, second)
+                do corner = 1, 3
+                    gradient(:, rows(corner, row)) = &
+                        gradient(:, rows(corner, row)) + &
+                        factors(row, column)*first(:, corner)
+                    gradient(:, columns(corner, column)) = &
+                        gradient(:, columns(corner, column)) + &
+                        factors(row, column)*second(:, corner)
+                end do
+            end do
+        end do
+        status = 0
+    end subroutine laplace_single_layer_p0_vertex_gradient_3d
+
     subroutine build_panels( &
             vertices, triangles, quadrature_degree, panels, status)
         real(dp), intent(in) :: vertices(:, :)
@@ -392,17 +435,22 @@ contains
         status = 0
     end subroutine build_panels
 
+    pure logical function near(first, second)
+        type(panel_t), intent(in) :: first, second
+
+        near = norm2(first%center - second%center) < &
+            3.0_dp*(first%radius + second%radius)
+    end function near
+
     pure function panel_pair(first, second) result(value)
         type(panel_t), intent(in) :: first, second
         real(dp) :: value
 
-        real(dp), parameter :: near_distance = 3.0_dp
         real(dp) :: potential, row
         integer :: i, j
 
         value = 0.0_dp
-        if (norm2(first%center - second%center) < &
-            near_distance*(first%radius + second%radius)) then
+        if (near(first, second)) then
             ! The kernel varies too fast for a product rule here. The inner
             ! integral is exact, and the mean of both orders is symmetric.
             do i = 1, size(first%near_weights)
@@ -430,20 +478,111 @@ contains
         end if
     end function panel_pair
 
+    pure subroutine panel_pair_gradient(first, second, at_first, at_second)
+        !! Derivatives of panel_pair in the vertices of both triangles. A
+        !! quadrature point moves with its barycentric mean of the vertices.
+        type(panel_t), intent(in) :: first, second
+        real(dp), intent(out) :: at_first(3, 3), at_second(3, 3)
+
+        real(dp) :: distance(3), pull(3), value
+        integer :: i, j
+
+        at_first = 0.0_dp
+        at_second = 0.0_dp
+        if (near(first, second)) then
+            call add_near(first, second, at_first, at_second)
+            call add_near(second, first, at_second, at_first)
+        else
+            value = 0.0_dp
+            do i = 1, size(first%weights)
+                do j = 1, size(second%weights)
+                    distance = first%points(:, i) - second%points(:, j)
+                    pull = distance*first%weights(i)*second%weights(j)/ &
+                        (4.0_dp*acos(-1.0_dp)*norm2(distance)**3)
+                    value = value + dot_product(pull, distance)
+                    call spread_pull(first%vertices, first%points(:, i), &
+                        -pull, at_first)
+                    call spread_pull(second%vertices, second%points(:, j), &
+                        pull, at_second)
+                end do
+            end do
+            at_first = at_first + value*barycentric_slopes(first%vertices)
+            at_second = at_second + value*barycentric_slopes(second%vertices)
+        end if
+    end subroutine panel_pair_gradient
+
+    pure subroutine add_near(from, over, at_from, at_over)
+        !! Half the integral over from of the exact potential of over
+        type(panel_t), intent(in) :: from, over
+        real(dp), intent(inout) :: at_from(3, 3), at_over(3, 3)
+
+        real(dp) :: field(3), potential, slope(3, 3), value, weight
+        integer :: i
+
+        value = 0.0_dp
+        do i = 1, size(from%near_weights)
+            weight = 0.5_dp*from%near_weights(i)
+            call laplace_triangle_potential(from%near_points(:, i), &
+                over%vertices, potential, field, slope)
+            value = value + weight*potential
+            call spread_pull(from%vertices, from%near_points(:, i), &
+                weight*field, at_from)
+            at_over = at_over + weight*slope
+        end do
+        at_from = at_from + value*barycentric_slopes(from%vertices)
+    end subroutine add_near
+
+    pure subroutine spread_pull(vertices, point, pull, gradient)
+        !! Adds a derivative in a point of the triangle to those in its vertices.
+        real(dp), intent(in) :: vertices(3, 3), point(3), pull(3)
+        real(dp), intent(inout) :: gradient(3, 3)
+
+        real(dp) :: slopes(3, 3), share
+        integer :: corner
+
+        slopes = barycentric_slopes(vertices)
+        do corner = 1, 3
+            share = 1.0_dp/3.0_dp + dot_product(slopes(:, corner), &
+                point - sum(vertices, 2)/3.0_dp)
+            gradient(:, corner) = gradient(:, corner) + share*pull
+        end do
+    end subroutine spread_pull
+
+    pure function barycentric_slopes(vertices) result(slopes)
+        !! Gradients of the three barycentric coordinates in the plane, equal to
+        !! the derivatives of the logarithm of the area in the vertices
+        real(dp), intent(in) :: vertices(3, 3)
+        real(dp) :: slopes(3, 3)
+
+        real(dp) :: normal(3)
+        integer :: corner
+
+        normal = cross_product(vertices(:, 2) - vertices(:, 1), &
+            vertices(:, 3) - vertices(:, 1))
+        normal = normal/dot_product(normal, normal)
+        do corner = 1, 3
+            slopes(:, corner) = cross_product(normal, &
+                vertices(:, modulo(corner + 1, 3) + 1) - &
+                vertices(:, modulo(corner, 3) + 1))
+        end do
+    end function barycentric_slopes
+
     pure subroutine laplace_triangle_potential( &
-            point, vertices, potential, gradient)
+            point, vertices, potential, gradient, vertex_gradient)
         !! Integral of 1/(4 pi |point - y|) over a flat triangle and its gradient
         !! with respect to point, both in closed form. On the triangle the normal
         !! part of the gradient is the mean of both sides, on its edges the
-        !! gradient is infinite.
+        !! gradient is infinite. vertex_gradient: derivatives in the vertices, for
+        !! a displacement d linear on the triangle the integral of d.nu/r along
+        !! the edges and of d.n dn(1/r) over the triangle.
         real(dp), intent(in) :: point(3), vertices(3, 3)
         real(dp), intent(out) :: potential
-        real(dp), intent(out), optional :: gradient(3)
+        real(dp), intent(out), optional :: gradient(3), vertex_gradient(3, 3)
 
         real(dp) :: angle, distance, end_length, first(3), height, length
         real(dp) :: logarithm, normal(3), outward(3), rows(3), second(3)
-        real(dp) :: solid_angle, start_length, tangent(3)
-        integer :: edge
+        real(dp) :: ending, flux, slopes(3, 3), solid_angle, start_length, tangent(3)
+        integer :: edge, next
 
         normal = cross_product(vertices(:, 2) - vertices(:, 1), &
             vertices(:, 3) - vertices(:, 1))
@@ -452,9 +591,11 @@ contains
         potential = 0.0_dp
         rows = 0.0_dp
         solid_angle = 0.0_dp
+        if (present(vertex_gradient)) vertex_gradient = 0.0_dp
         do edge = 1, 3
+            next = modulo(edge, 3) + 1
             first = vertices(:, edge) - point
-            second = vertices(:, modulo(edge, 3) + 1) - point
+            second = vertices(:, next) - point
             length = norm2(second - first)
             tangent = (second - first)/length
             outward = cross_product(tangent, normal)
@@ -472,10 +613,28 @@ contains
             potential = potential + distance*logarithm - abs(height)*angle
             rows = rows + outward*logarithm
             solid_angle = solid_angle + angle
+            if (.not. present(vertex_gradient)) cycle
+            ! Integrals of (1 - s)/r and s/r along the edge, s from 0 to 1
+            ending = (end_length - start_length - &
+                dot_product(first, tangent)*logarithm)/length
+            vertex_gradient(:, edge) = vertex_gradient(:, edge) + &
+                (logarithm - ending)*outward
+            vertex_gradient(:, next) = vertex_gradient(:, next) + ending*outward
         end do
         potential = potential/(4.0_dp*acos(-1.0_dp))
-        if (.not. present(gradient)) return
         if (height == 0.0_dp) solid_angle = 0.0_dp
+        if (present(vertex_gradient)) then
+            slopes = barycentric_slopes(vertices)
+            do edge = 1, 3
+                flux = (1.0_dp/3.0_dp + dot_product(slopes(:, edge), &
+                    point - sum(vertices, 2)/3.0_dp))* &
+                    sign(solid_angle, height) - &
+                    height*dot_product(slopes(:, edge), rows)
+                vertex_gradient(:, edge) = (vertex_gradient(:, edge) + &
+                    flux*normal)/(4.0_dp*acos(-1.0_dp))
+            end do
+        end if
+        if (.not. present(gradient)) return
         gradient = -(rows + sign(solid_angle, height)*normal)/ &
             (4.0_dp*acos(-1.0_dp))
     end subroutine laplace_triangle_potential
