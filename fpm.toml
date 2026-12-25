@@ -123,7 +123,7 @@ examples = [
 openmp = "*"
 fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "1645fa41c11b5786c71bc27e5b41dae7c7bbba23" }
 fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "587c4f8391c8fe91eea6e4d015c73d96d68b85be" }
-fortsparse = { git = "https://github.com/lazy-fortran/fortsparse.git", rev = "d92730c56d77f587a45bd15681d8ace737df1578" }
+fortsparse = { git = "https://github.com/lazy-fortran/fortsparse.git", rev = "4c59dd6ab58483d7ff89d43868a37bbfdd86b5ae" }
 
 [dev-dependencies]
 test-drive = { git = "https://github.com/fortran-lang/test-drive.git", rev = "791484a79a24cbc00be6f74e53c6e030cb75efe2" }
