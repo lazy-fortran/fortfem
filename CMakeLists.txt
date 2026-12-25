@@ -196,7 +196,7 @@ if(NOT TARGET fortsparse)
     set(FORTSPARSE_USE_SYSTEM_DEPS ON CACHE BOOL "" FORCE)
     FetchContent_Declare(fortsparse
         GIT_REPOSITORY https://github.com/lazy-fortran/fortsparse.git
-        GIT_TAG 2d7c43ee633e42c6044a5225e3a506609d7c4d41
+        GIT_TAG 80f02e1a0e14663744e1b7e97b6ec61d487904dc
         GIT_SHALLOW FALSE)
     FetchContent_MakeAvailable(fortsparse)
 endif()
