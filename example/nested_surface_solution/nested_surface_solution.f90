@@ -9,7 +9,11 @@ program nested_surface_solution
         add_3d_plot, add_parametric_surface, add_scatter, colorbar, figure, &
         pcolormesh, plot, savefig, title, view_init, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     real(dp), parameter :: pi = acos(-1.0_dp)
     real(dp), parameter :: major_radius = 2.4_dp
@@ -43,7 +47,8 @@ program nested_surface_solution
     real(dp) :: radius, expected(3), maximum_geometry_error
     integer :: i, j, point, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_fourier_mode_registry( &
         registry, [0, 1], [0, 0], 1, 0.0_dp, 0.0_dp, .false., &
         radial_powers=[0, 1], status=status)

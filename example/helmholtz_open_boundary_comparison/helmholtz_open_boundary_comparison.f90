@@ -3,7 +3,11 @@ program helmholtz_open_boundary_comparison
     use fortfem_kinds, only: dp
     use fortnum_linalg, only: dense_solve
     use fortplot, only: figure, legend, plot, savefig, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: physical_nodes = 81
     integer, parameter :: pml_nodes = 161
@@ -22,7 +26,8 @@ program helmholtz_open_boundary_comparison
     real(dp) :: pml_error, pml_seconds, start_time
     integer :: node, status, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call uniform_grid(physical_end, physical_nodes, physical_grid)
     call uniform_grid(pml_end, pml_nodes, pml_grid)
     call uniform_grid(large_end, large_nodes, large_grid)

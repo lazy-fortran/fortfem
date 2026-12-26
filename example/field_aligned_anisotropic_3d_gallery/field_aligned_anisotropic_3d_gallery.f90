@@ -8,7 +8,11 @@ program field_aligned_anisotropic_3d_gallery
     use fortplot, only: add_3d_plot, add_scatter, colorbar, contourf, figure, &
         legend, quiver, savefig, title, view_init, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: cells_per_axis = 4
     integer, parameter :: nodes_per_axis = cells_per_axis + 1
@@ -46,14 +50,11 @@ program field_aligned_anisotropic_3d_gallery
     real(dp) :: source_value
     integer :: tetrahedra(4, tetrahedron_count)
     integer :: nodes(8), local_nodes(4), tetrahedron
-    integer :: j, cube, local, node, info, unit, command_status
+    integer :: j, cube, local, node, info, unit
     integer :: first, second, third, fourth, fifth, sixth, seventh, eighth
     type(fortsparse_status_t) :: status
-
-    command_status = 0
-    call execute_command_line("mkdir -p "//output_directory, &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create anisotropic gallery output"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
     call initialize_constitutive_tensor()
     call initialize_mesh()

@@ -5,19 +5,21 @@ program helmholtz_cfie_circle
     use fortfem_kinds, only: dp
     use fortplot, only: add_scatter, colorbar, figure, legend, pcolormesh, plot, &
         savefig, set_xscale, set_yscale, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: mesh_sizes(3) = [16, 32, 64]
     complex(dp), parameter :: exact_scattered = &
         (0.6192993117265686_dp, -0.5636220237912836_dp)
     complex(dp) :: scattered
     real(dp) :: residual, field_errors(3), residuals(3), mesh_sizes_real(3)
-    integer :: command_status, mesh_id
+    integer :: mesh_id
 
-    call execute_command_line( &
-        "mkdir -p output/example/helmholtz_cfie_circle", &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create example output directory"
+    call folder_create("output/example/helmholtz_cfie_circle", folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     print "(a)", "Sound-soft unit-circle scattering, k = eta = 1.3"
     print "(a)", " panels    field error      LU residual"

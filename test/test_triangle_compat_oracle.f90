@@ -8,6 +8,8 @@ program test_triangle_compat_oracle
     use tc_poly_io, only: read_poly
     use tc_compat_check, only: read_node_file, read_ele_file, meshes_match
     use check, only: check_condition, check_summary
+    use fortstd_status, only: status_t
+    use fortstd_system, only: file_copy, folder_create
     implicit none
 
     character(*), parameter :: poly_src = 'test/data/triangle_compat/annulus.poly'
@@ -43,12 +45,12 @@ contains
         integer, allocatable :: segments(:, :), segmarks(:), tris(:, :)
         type(tc_result_t) :: res
         real(dp) :: min_angle
+        type(status_t) :: status
         integer :: cstat, estat
 
-        call execute_command_line('mkdir -p '//work// &
-                                  ' && cp '//poly_src//' '//work//'/in.poly', &
-                                  exitstat=estat)
-        call check_condition(estat == 0, label//': stage input')
+        call folder_create(work, status, parents=.true.)
+        if (status%ok()) call file_copy(poly_src, work//'/in.poly', status)
+        call check_condition(status%ok(), label//': stage input')
 
         call execute_command_line(trim(oracle)//' '//flags//' '// &
                                   work//'/in.poly', &

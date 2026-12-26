@@ -17,7 +17,11 @@ program maxwell_vector_open_boundary_parity_gallery
     use fortplot, only: &
         add_parametric_surface, add_scatter, colorbar, figure, legend, pcolormesh, &
         plot, quiver, savefig, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: slice_nx = 32, slice_nz = 24
     integer, parameter :: pml_nx = 24, pml_ny = 24
@@ -61,7 +65,8 @@ program maxwell_vector_open_boundary_parity_gallery
     integer :: torus_poloidal_count, torus_toroidal_count
     logical :: fast_gallery
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     fast_gallery = environment_flag("MAXWELL_VECTOR_OPEN_BOUNDARY_FAST")
     torus_poloidal_count = 6
     torus_toroidal_count = 4

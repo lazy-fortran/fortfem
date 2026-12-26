@@ -5,17 +5,19 @@ program minimal_mesh_example
     use fortfem_boundary, only: boundary_t
     use fortfem_kinds, only: dp
     use fortfem_plot, only: plot
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     character(*), parameter :: output_directory = &
         "output/example/minimal_mesh_example"
     type(mesh_t) :: mesh
     type(boundary_t) :: boundary
-    integer :: command_status
 
-    call execute_command_line( &
-        "mkdir -p "//output_directory, exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create example output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     write(*,*) "=== FortFEM Minimal Mesh Example ==="
     write(*,*) ""

@@ -3,7 +3,11 @@ program magnetic_curvilinear_metrics
         scalar_reluctivity_curvilinear_fourier_coefficients
     use fortfem_kinds, only: dp
     use fortplot, only: figure, legend, plot, savefig, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: point_count = 101
     real(dp), parameter :: pi = acos(-1.0_dp)
@@ -17,7 +21,8 @@ program magnetic_curvilinear_metrics
     real(dp) :: maximum_error
     integer :: point, status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     maximum_error = 0.0_dp
     do point = 1, point_count

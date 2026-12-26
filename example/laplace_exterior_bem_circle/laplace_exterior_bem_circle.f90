@@ -11,7 +11,11 @@ program laplace_exterior_bem_circle
     use fortfem_kinds, only: dp
     use fortplot, only: add_scatter, colorbar, figure, legend, pcolormesh, &
         plot, savefig, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: panel_count = 64, quadrature_order = 16
     integer, parameter :: field_nx = 81, field_ny = 81, trace_count = 121
@@ -26,14 +30,13 @@ program laplace_exterior_bem_circle
     real(dp), allocatable :: exact_trace(:), circle_x(:), circle_y(:)
     real(dp) :: matrix_residual, field_error, trace_error, start_time, elapsed
     real(dp) :: boundary_angle, x_value, y_value, radius, pi
-    integer :: command_status, i, j, panel, status, unit
+    integer :: i, j, panel, status, unit
     type(solver_options_t) :: options
     type(solver_stats_t) :: statistics
 
     pi = acos(-1.0_dp)
-    call execute_command_line( &
-        "mkdir -p "//output_directory, exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create BEM output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     allocate( &
         panel_start(2, panel_count), panel_end(2, panel_count), &

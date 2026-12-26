@@ -9,7 +9,11 @@ program mixed_wave_pressure_displacement_gallery
     use fortplot, only: add_3d_plot, colorbar, contourf, figure, legend, plot, &
         quiver, savefig, set_yscale, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: n = 3, step_count = 180
     integer, parameter :: line_count = 121, grid_count = 13
@@ -50,12 +54,11 @@ program mixed_wave_pressure_displacement_gallery
     real(dp) :: pressure_value, displacement_x, displacement_y
     real(dp) :: energy_initial, maximum_error, maximum_drift
     real(dp) :: reversal_error, symplectic_error, elapsed, start_time
-    integer :: command_status, step, point, ix, iy, vector_point, unit
+    integer :: step, point, ix, iy, vector_point, unit
     type(fortsparse_status_t) :: status
 
-    call execute_command_line( &
-        "mkdir -p "//output_directory, exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create mixed-wave output"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
 
     q = q_initial

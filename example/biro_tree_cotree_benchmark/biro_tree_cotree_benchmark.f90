@@ -11,7 +11,11 @@ program biro_tree_cotree_benchmark
     use fortfem_kinds, only: dp
     use fortplot, only: add_scatter, figure, legend, plot, quiver, savefig, &
         title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: edge_count = 5
     integer, parameter :: incidence(4, edge_count) = reshape([ &
@@ -52,7 +56,8 @@ program biro_tree_cotree_benchmark
     real(dp) :: arrow_u(edge_count), arrow_v(edge_count)
     integer :: edge, first_node, second_node, status, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     if (maxval(abs(full_matrix - matmul(transpose(curl_incidence), &
         curl_incidence))) > 1.0e-12_dp) error stop "curl-curl block mismatch"
     full_rhs = matmul(full_matrix, target_solution)

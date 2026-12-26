@@ -11,7 +11,11 @@ program maxwell_torus_curved_scattering
     use fortplot, only: &
         add_parametric_surface, add_scatter, colorbar, figure, legend, pcolormesh, &
         plot, quiver, savefig, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: azimuth_cells = 36, polar_cells = 18
     integer, parameter :: field_cells = 20
@@ -50,7 +54,8 @@ program maxwell_torus_curved_scattering
     integer :: mesh_polar_nodes, mesh_azimuth_nodes, quadrature_degree
     logical :: fast_gallery
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     fast_gallery = environment_flag("MAXWELL_TORUS_FAST")
     mesh_polar_nodes = default_mesh_polar_nodes
     mesh_azimuth_nodes = default_mesh_azimuth_nodes

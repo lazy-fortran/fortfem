@@ -5,7 +5,11 @@ program helmholtz_bem_circle_spectrum
     use fortfem_kinds, only: dp
     use fortplot, only: add_scatter, colorbar, figure, legend, pcolormesh, plot, &
         savefig, set_xscale, set_yscale, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: mesh_sizes(3) = [12, 24, 48]
     complex(dp), parameter :: exact_single_layer = &
@@ -17,12 +21,10 @@ program helmholtz_bem_circle_spectrum
     complex(dp) :: double_layer, hypersingular, single_layer
     real(dp) :: single_errors(3), double_errors(3), hypersingular_errors(3)
     real(dp) :: mesh_sizes_real(3)
-    integer :: command_status, mesh_id
+    integer :: mesh_id
 
-    call execute_command_line( &
-        "mkdir -p output/example/helmholtz_bem_circle_spectrum", &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create example output directory"
+    call folder_create("output/example/helmholtz_bem_circle_spectrum", folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     print "(a)", "Unit-circle outgoing Helmholtz BEM spectrum, k = 1.3, mode 1"
     print "(a)", " panels     rel(V)      rel(K)      rel(W)"

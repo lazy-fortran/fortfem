@@ -7,7 +7,11 @@ program xfem_interface_solution
     use fortplot, only: colorbar, contourf, figure, pcolormesh, plot, quiver, savefig, &
         title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: nx = 49, ny = 49
     integer, parameter :: point_count = nx*ny, basis_count = 3
@@ -37,7 +41,8 @@ program xfem_interface_solution
     integer :: index, ix, iy, point, basis, component, quiver_count, unit
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     anchor_values = [-0.4_dp, -0.6_dp, -0.8_dp]
     do iy = 1, ny
         y = real(iy - 1, dp)/real(ny - 1, dp)

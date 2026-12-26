@@ -5,7 +5,11 @@ program mixed_wave_wall
     use fortfem_kinds, only: dp
     use fortplot, only: figure, legend, plot, savefig, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: steps = 160
     real(dp), parameter :: h = 0.025_dp
@@ -22,7 +26,8 @@ program mixed_wave_wall
     integer :: step
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     mass_q = reshape([2.0_dp, 0.1_dp, 0.1_dp, 1.5_dp], shape(mass_q))
     mass_v = reshape([1.4_dp, 0.0_dp, 0.0_dp, 1.1_dp], shape(mass_v))
     inductance(1, 1) = 0.9_dp

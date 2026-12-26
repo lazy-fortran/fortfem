@@ -7,17 +7,20 @@ program tetra_nedelec_p_convergence
     use fortfem_kinds, only: dp
     use fortplot, only: add_3d_plot, add_scatter, colorbar, figure, plot, &
         quiver, savefig, set_yscale, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     character(*), parameter :: output_directory = &
         "output/example/tetra_nedelec_p_convergence"
     type(tetra_nedelec_first_kind_t) :: basis
     real(dp) :: degrees(4), errors(4)
-    integer :: command_status, order, status
+    integer :: order, status
 
-    call execute_command_line( &
-        "mkdir -p "//output_directory, exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create example output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
 
     print "(a)", "order  L2 error for manufactured curl-free field"

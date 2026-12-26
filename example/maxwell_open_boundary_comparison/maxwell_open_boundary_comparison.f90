@@ -14,7 +14,11 @@ program maxwell_open_boundary_comparison
     use fortplot, only: colorbar, figure, legend, pcolormesh, plot, quiver, &
         savefig, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: nx = 24, ny = 16, mode_count = 7
     integer, parameter :: tested_order_count = 4
@@ -59,7 +63,8 @@ program maxwell_open_boundary_comparison
     real(dp), allocatable :: larger_vertices(:, :)
     complex(dp), allocatable :: larger_solution(:)
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     do mode = 0, mode_count - 1
         beta = sqrt(wave_number**2 - real(mode, dp)**2)
         modes(mode + 1) = real(mode, dp)

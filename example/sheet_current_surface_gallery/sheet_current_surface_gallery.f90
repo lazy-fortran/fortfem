@@ -10,7 +10,11 @@ program sheet_current_surface_gallery
     use fortplot, only: add_3d_plot, add_parametric_surface, add_scatter, &
         colorbar, figure, savefig, title, view_init, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     real(dp), parameter :: pi = acos(-1.0_dp)
     real(dp), parameter :: thickness = 0.02_dp
@@ -43,7 +47,8 @@ program sheet_current_surface_gallery
     integer :: sequence_unit, surface_unit, ledger_unit, metadata_unit, sample
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     open (newunit=sequence_unit, file=output_directory//"/gallery_sequence.txt", &
         status="replace", action="write")
     open (newunit=surface_unit, file=output_directory//"/surface_current.csv", &

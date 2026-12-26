@@ -16,7 +16,11 @@ program cgl_pressure_3d_gallery
     use fortplot, only: add_3d_plot, add_scatter, colorbar, figure, legend, &
         plot, savefig, title, view_init, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: points_per_axis = 4
     integer, parameter :: node_count = points_per_axis**3
@@ -55,13 +59,10 @@ program cgl_pressure_3d_gallery
     real(dp) :: start_time, arrow_scale, traction_scale, magnitude
     real(dp) :: node_x(node_count), node_y(node_count), node_z(node_count)
     real(dp) :: sample_index(node_count)
-    integer :: node, ix, iy, iz, repetition, unit, command_status
+    integer :: node, ix, iy, iz, repetition, unit
     type(fortsparse_status_t) :: status
-
-    command_status = 0
-    call execute_command_line("mkdir -p "//output_directory, &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create CGL 3-D output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
     identity = 0.0_dp
     identity(1, 1) = 1.0_dp

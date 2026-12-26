@@ -5,7 +5,11 @@ program fortfem_mesh_benchmark
     use fortfem_plot, only: plot
     use fortplot, only: figure, legend, fortplot_plot => plot, savefig, &
         set_xscale, set_yscale, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     character(*), parameter :: output_directory = &
         "output/example/fortfem_mesh_benchmark"
@@ -18,11 +22,10 @@ program fortfem_mesh_benchmark
 
     type(mesh_t) :: mesh
     real(dp) :: start_time, end_time
-    integer :: command_status, i, n
+    integer :: i, n
 
-    call execute_command_line( &
-        "mkdir -p "//output_directory, exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create example output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     write(*,*) "=== FortFEM Mesh Generation Benchmark ==="
     write(*,*) ""

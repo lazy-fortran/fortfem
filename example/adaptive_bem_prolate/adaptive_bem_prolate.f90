@@ -7,7 +7,11 @@ program adaptive_bem_prolate
     use fortfem_kinds, only: dp
     use fortplot, only: add_parametric_surface, add_scatter, figure, legend, &
         plot, savefig, title, xlabel, ylabel, yscale
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: step_count = 5
     character(*), parameter :: output_directory = &
@@ -25,7 +29,8 @@ program adaptive_bem_prolate
     integer :: status, step, surface_i, surface_j
     integer, parameter :: surface_theta_count = 13, surface_phi_count = 25
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call generate_sphere_surface_mesh(1.0_dp, 0, vertices, triangles)
     vertices(1:2, :) = minor_axis*vertices(1:2, :)
     vertices(3, :) = major_axis*vertices(3, :)

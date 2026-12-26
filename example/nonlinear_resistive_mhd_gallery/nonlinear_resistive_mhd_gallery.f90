@@ -22,7 +22,11 @@ program nonlinear_resistive_mhd_gallery
     use fortfem_kinds, only: dp
     use fortplot, only: figure, legend, plot, savefig, title, xlabel, ylabel
     use fortsparse, only: FORTSPARSE_OK, fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: state_size = 3, sample_count = 21
     integer, parameter :: profile_count = 161
@@ -47,15 +51,13 @@ program nonlinear_resistive_mhd_gallery
     real(dp) :: residual(state_size), path_metric, start_time, elapsed
     real(dp) :: current_parameter, target_state(state_size)
     real(dp) :: hysteresis, lambda
-    integer :: sample, point, unit, command_status
+    integer :: sample, point, unit
     type(nonlinear_resistive_mhd_energy_ledger_t) :: ledger
     type(resistive_mhd_branch_history_t) :: forward_history, reverse_history
     type(resistive_mhd_branch_diagnostics_t) :: branch_diagnostics
     type(fortsparse_status_t) :: status
-
-    command_status = 0
-    call execute_command_line("mkdir -p "//output_directory, exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create island/wall output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
 
     do sample = 1, sample_count

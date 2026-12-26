@@ -15,7 +15,11 @@ program fci_sol_gallery
         add_3d_plot, add_parametric_surface, colorbar, figure, legend, &
         pcolormesh, plot, savefig, title, xlabel, ylabel
     use fortsparse, only: FORTSPARSE_OK, fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: theta_cells = 24
     integer, parameter :: phi_cells = 48
@@ -56,13 +60,12 @@ program fci_sol_gallery
     real(dp) :: target_theta, alpha, dtheta, dphi
     real(dp) :: total_mass_rate, dissipation, maximum_gradient
     real(dp) :: action_seconds
-    integer :: i, j, k, left, line, sample, unit, command_status
+    integer :: i, j, k, left, line, sample, unit
     integer :: repetition, clock_rate, start_count, end_count
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory, &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create FCI/SOL output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     dtheta = 2.0_dp*pi/real(theta_cells, dp)
     dphi = 2.0_dp*pi/real(phi_cells, dp)

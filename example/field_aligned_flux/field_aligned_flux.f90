@@ -4,7 +4,11 @@ program field_aligned_flux
     use fortfem_kinds, only: dp
     use fortplot, only: figure, legend, plot, savefig, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: point_count = 128
     real(dp), parameter :: pi = acos(-1.0_dp)
@@ -19,7 +23,8 @@ program field_aligned_flux
     integer :: point, unit
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     do point = 1, point_count
         coordinate(point) = real(point - 1, dp)/real(point_count - 1, dp)
         angle = 0.5_dp*pi*coordinate(point)

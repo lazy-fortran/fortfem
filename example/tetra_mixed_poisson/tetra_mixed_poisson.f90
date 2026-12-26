@@ -12,7 +12,11 @@ program tetra_mixed_poisson
     use fortplot, only: add_scatter, figure, legend, plot, savefig, set_yscale, &
         title, xlabel, ylabel
     use fortsparse, only: csc_matvec, csc_t, fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     character(*), parameter :: output_directory = &
         "output/example/tetra_mixed_poisson"
@@ -30,7 +34,8 @@ program tetra_mixed_poisson
     integer :: degree, dg_count, local_status, tetrahedron
 
     call init_measures()
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     bounds(:, 1) = 0.0_dp
     bounds(:, 2) = 1.0_dp
     call generate_structured_tetra_box_mesh( &

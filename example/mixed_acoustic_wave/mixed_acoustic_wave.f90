@@ -8,7 +8,11 @@ program mixed_acoustic_wave
     use fortplot, only: figure, legend, plot, savefig, set_yscale, title, &
         xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: mode_count = 2, step_count = 400
     real(dp), parameter :: time_step = 0.01_dp
@@ -33,7 +37,8 @@ program mixed_acoustic_wave
     integer :: mode, step, unit
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     mass_q = 0.0_dp
     mass_v = 0.0_dp
     coupling = 0.0_dp
