@@ -4,18 +4,20 @@ program laplace_bem_circle_spectrum
     use fortfem_kinds, only: dp
     use fortplot, only: add_scatter, colorbar, figure, legend, pcolormesh, plot, &
         savefig, set_xscale, set_yscale, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: mesh_sizes(4) = [12, 24, 48, 96]
     real(dp) :: single_layer_eigenvalue, hypersingular_eigenvalue
     real(dp) :: single_errors(4), hypersingular_errors(4)
     real(dp) :: mesh_sizes_real(4)
-    integer :: command_status, mesh_id
+    integer :: mesh_id
 
-    call execute_command_line( &
-        "mkdir -p output/example/laplace_bem_circle_spectrum", &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create example output directory"
+    call folder_create("output/example/laplace_bem_circle_spectrum", folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     print "(a)", "Unit-circle Laplace BEM spectrum for cos(theta)"
     print "(a)", " panels       V_h       error       W_h       error"

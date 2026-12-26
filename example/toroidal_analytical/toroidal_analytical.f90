@@ -14,7 +14,11 @@ program toroidal_analytical
     use fortfem_kinds, only: dp
     use fortplot, only: add_parametric_surface, add_scatter, figure, plot, &
         pcolormesh, xlabel, ylabel, title, legend, savefig
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: trace_points = 61
     integer, parameter :: theta_cells = 24
@@ -68,7 +72,8 @@ program toroidal_analytical
     real(dp) :: poisson_coupled_error, helmholtz_coupled_error
     integer :: i, j, point, status, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call generate_torus_surface_mesh( &
         2.0_dp/sqrt(3.0_dp), 1.0_dp/sqrt(3.0_dp), 13, 15, &
         vertices, triangles, parameters)

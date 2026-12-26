@@ -6,7 +6,11 @@ program anisotropic_tensor_diffusion
         title, xlabel, ylabel
     use fortnum_linalg, only: dense_solve
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: divisions = 12
     integer, parameter :: nodes_per_side = divisions + 1
@@ -36,7 +40,8 @@ program anisotropic_tensor_diffusion
     integer :: nodes(3), lower_left, lower_right, upper_left, upper_right
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     matrix = 0.0_dp
     right_hand_side = 0.0_dp
     do iy = 0, divisions

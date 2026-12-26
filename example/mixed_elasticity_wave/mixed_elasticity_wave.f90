@@ -10,7 +10,11 @@ program mixed_elasticity_wave
     use fortplot, only: colorbar, contourf, figure, legend, plot, quiver, &
         savefig, set_yscale, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: mode_count = 2, step_count = 400, sample_count = 161
     integer, parameter :: grid_count = 9, vector_count = grid_count*grid_count
@@ -47,7 +51,8 @@ program mixed_elasticity_wave
     integer :: mode, point, step, unit, residual_status, ix, iy, vector_point
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
     mass_displacement = 0.0_dp
     mass_velocity = 0.0_dp

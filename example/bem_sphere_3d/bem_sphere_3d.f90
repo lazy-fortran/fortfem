@@ -17,7 +17,11 @@ program bem_sphere_3d
     use fortfem_kinds, only: dp
     use fortplot, only: add_parametric_surface, add_scatter, colorbar, figure, &
         legend, plot, savefig, title, xlabel, xscale, ylabel, yscale
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     character(*), parameter :: output_directory = &
         "output/example/bem_sphere_3d"
@@ -63,7 +67,8 @@ program bem_sphere_3d
     real(dp) :: observation_radius, surface_theta, surface_phi, surface_value
     real(dp) :: surface_solution_error
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     do level = 0, 2
         call generate_sphere_surface_mesh(1.0_dp, level, vertices, triangles)
         panel_axis(level) = real(size(triangles, 2), dp)

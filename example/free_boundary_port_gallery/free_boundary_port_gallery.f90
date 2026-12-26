@@ -13,7 +13,11 @@ program free_boundary_port_gallery
         colorbar, figure, pcolormesh, plot, savefig, title, view_init, &
         xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: theta_count = 25, phi_count = 33
     integer, parameter :: theta_samples = theta_count - 1
@@ -55,13 +59,10 @@ program free_boundary_port_gallery
     real(dp) :: normal(3), poloidal_tangent(3), toroidal_tangent(3)
     real(dp) :: line_x(2), line_y(2), line_z(2), vector_scale
     real(dp) :: start_time, elapsed_seconds
-    integer :: i, j, point, arrow, unit, command_status
+    integer :: i, j, point, arrow, unit
     type(fortsparse_status_t) :: status
-
-    command_status = 0
-    call execute_command_line("mkdir -p "//output_directory, &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create gallery output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
 
     do j = 1, phi_count

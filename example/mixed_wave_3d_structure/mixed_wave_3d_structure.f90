@@ -9,7 +9,11 @@ program mixed_wave_3d_structure
     use fortplot, only: add_3d_plot, figure, legend, plot, savefig, &
         set_yscale, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: component_count = 3, step_count = 240
     real(dp), parameter :: time_step = 0.02_dp
@@ -35,12 +39,11 @@ program mixed_wave_3d_structure
     real(dp) :: q_exact_history(component_count, step_count + 1)
     real(dp) :: energy_initial, energy, maximum_error, maximum_energy_drift
     real(dp) :: start_time, elapsed
-    integer :: command_status, component, step, unit
+    integer :: component, step, unit
     type(fortsparse_status_t) :: status
 
-    call execute_command_line( &
-        "mkdir -p "//output_directory, exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create 3D wave output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
 
     mass_q = 0.0_dp

@@ -10,7 +10,11 @@ program singular_layer_matching_gallery
     use fortfem_kinds, only: dp
     use fortplot, only: figure, legend, plot, savefig, set_yscale, title, &
         xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: sample_count = 161
     real(dp), parameter :: pi = acos(-1.0_dp)
@@ -34,16 +38,13 @@ program singular_layer_matching_gallery
     complex(dp), parameter :: inner_state = cmplx(0.55_dp, -0.20_dp, dp)
     complex(dp), parameter :: outer_state_dot = cmplx(0.03_dp, -0.015_dp, dp)
     complex(dp), parameter :: inner_state_dot = cmplx(-0.02_dp, 0.01_dp, dp)
-    integer :: sample, status, status_plus, status_minus, command_status
+    integer :: sample, status, status_plus, status_minus
     real(dp) :: coordinate_value, residual_linf, mismatch_residual_linf
     real(dp) :: jvp_error_linf
     complex(dp) :: matched_jump_dot, mismatch_dot, jump_dot
     complex(dp) :: residual_plus, residual_minus
-
-    command_status = 0
-    call execute_command_line("mkdir -p "//output_directory, &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create singular-layer output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
 
     do sample = 1, sample_count

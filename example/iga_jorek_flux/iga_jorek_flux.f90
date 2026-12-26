@@ -7,7 +7,11 @@ program iga_jorek_flux
         colorbar, figure, plot, pcolormesh, quiver, savefig, set_yscale, &
         title, xlabel, ylabel
     use fortsparse, only: csc_matvec, csc_t, fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: degree = 2
     integer, parameter :: quadrature_order = 5
@@ -32,7 +36,8 @@ program iga_jorek_flux
     real(dp) :: elapsed, initial_norm, start_time, reversibility_error
     integer :: ix, iz, sample, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     r = greville_abscissae(knots_r, degree)
     z = greville_abscissae(knots_z, degree)
     ! Keep the solution view substantially finer than the spline control

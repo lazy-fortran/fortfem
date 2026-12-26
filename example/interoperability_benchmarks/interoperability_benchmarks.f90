@@ -4,10 +4,13 @@ program interoperability_benchmarks
     use fortfem_kinds, only: dp
     use fortplot, only: colorbar, figure, legend, pcolormesh, plot, savefig, &
         set_xscale, set_yscale, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
 
+    type(status_t) :: folder_status
+
     character(len=512) :: output_directory, records_root
-    integer :: command_status
 
     if (command_argument_count() /= 2) then
         error stop "usage: interoperability_benchmarks "// &
@@ -15,9 +18,8 @@ program interoperability_benchmarks
     end if
     call get_command_argument(1, records_root)
     call get_command_argument(2, output_directory)
-    call execute_command_line( &
-        "mkdir -p '"//trim(output_directory)//"'", exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create plot output directory"
+    call folder_create(trim(output_directory), folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     call reference_solution_figure()
     if (trim(records_root) /= "--primary-only") then

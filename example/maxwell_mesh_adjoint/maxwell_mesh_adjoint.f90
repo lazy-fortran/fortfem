@@ -7,7 +7,11 @@ program maxwell_mesh_adjoint
     use fortplot, only: figure, legend, plot, savefig, set_xscale, &
         set_yscale, title, xlabel, ylabel
     use fortsparse, only: csc_z_t, fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: level_count = 3, repetitions = 3
     real(dp), parameter :: difference_step = 2.0e-7_dp
@@ -35,7 +39,8 @@ program maxwell_mesh_adjoint
     real(dp) :: wave_number, wave_number_bar, wave_number_dot
     integer :: entry, level, repetition, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     wave_number = 1.7_dp
     wave_number_dot = 0.13_dp
     do level = 1, level_count

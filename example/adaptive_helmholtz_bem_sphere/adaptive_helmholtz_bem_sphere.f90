@@ -8,7 +8,11 @@ program adaptive_helmholtz_bem_sphere
     use fortfem_kinds, only: dp
     use fortplot, only: add_parametric_surface, add_scatter, figure, legend, &
         plot, savefig, title, xlabel, ylabel, yscale
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: step_count = 5
     real(dp), parameter :: wavenumber = 0.7_dp
@@ -27,7 +31,8 @@ program adaptive_helmholtz_bem_sphere
     integer :: status, step, surface_i, surface_j
     integer, parameter :: surface_theta_count = 13, surface_phi_count = 25
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call generate_sphere_surface_mesh(1.0_dp, 0, vertices, triangles)
     exact_field = 0.5_dp*exp(cmplx(0.0_dp, wavenumber, dp))
 

@@ -14,7 +14,11 @@ program maxwell_torus_fem_bem_solution
     use fortplot, only: &
         add_parametric_surface, add_scatter, colorbar, figure, legend, &
         pcolormesh, plot, quiver, savefig, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     real(dp), parameter :: major_radius = 2.0_dp
     real(dp), parameter :: minor_radius = 0.65_dp
@@ -54,7 +58,8 @@ program maxwell_torus_fem_bem_solution
     integer :: arrow_count, field_count, info, ix, iz, status, unit
     real(dp) :: sample_vector(3), edge_midpoint(3), edge_delta(3)
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call generate_solid_torus_tetra_mesh( &
         major_radius, minor_radius, 1, 6, 4, vertices, tetrahedra, &
         boundary_triangles, parameters)

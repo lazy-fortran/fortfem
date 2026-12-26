@@ -9,7 +9,11 @@ program iga_shape_sensitivity
     use fortplot, only: figure, legend, plot, savefig, set_yscale, title, &
         xlabel, ylabel
     use fortsparse, only: csc_t, fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: degree = 2, quadrature_order = 4
     integer, parameter :: repetitions = 20
@@ -44,7 +48,8 @@ program iga_shape_sensitivity
     type(sparse_direct_factor_t) :: transpose_factor
     integer :: i, ix, iy, status, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     x_points = greville_abscissae(knots, degree)
     y_points = greville_abscissae(knots, degree)
     allocate (control_points(2, size(x_points), size(y_points)))

@@ -9,7 +9,11 @@ program linear_perturbation_response
     use fortnum_linalg, only: dense_solve
     use fortplot, only: figure, legend, plot, savefig, set_yscale, &
         title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: mode_count = 5
     integer, parameter :: sample_count = 241
@@ -52,7 +56,8 @@ program linear_perturbation_response
     real(dp) :: start_time, normalization, timing_passivity, timing_reciprocity
     integer :: frequency_index, info, mode, repetition, sample, status, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call build_blocks()
     call build_source()
     frequency = cmplx(0.72_dp, 0.0_dp, dp)

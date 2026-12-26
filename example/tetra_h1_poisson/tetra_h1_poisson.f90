@@ -8,7 +8,11 @@ program tetra_h1_poisson
     use fortplot, only: add_3d_plot, add_scatter, figure, legend, plot, &
         savefig, set_yscale, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     character(len=*), parameter :: output_directory = &
         "output/example/tetra_h1_poisson"
@@ -24,11 +28,10 @@ program tetra_h1_poisson
     real(dp) :: degrees(4), h1_errors(4), l2_errors(4)
     real(dp), allocatable :: plot_solution(:)
     type(fortsparse_status_t) :: plot_status
-    integer :: command_status, degree, unit
+    integer :: degree, unit
 
-    call execute_command_line( &
-        "mkdir -p "//output_directory, exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create example output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
     do degree = 1, 4
         degrees(degree) = real(degree, dp)

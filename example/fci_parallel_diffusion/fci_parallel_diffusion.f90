@@ -8,7 +8,11 @@ program fci_parallel_diffusion
     use fortfem_kinds, only: dp
     use fortplot, only: figure, legend, plot, savefig, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: segment_count = 64
     integer, parameter :: benchmark_repetitions = 1000
@@ -28,7 +32,8 @@ program fci_parallel_diffusion
     real(dp) :: action_seconds
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     forward_map = 1.0_dp
     backward_map = 1.0_dp
     line_lengths = 1.0_dp

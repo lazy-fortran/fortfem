@@ -6,7 +6,11 @@ program fci_quadrilateral_geometry
     use fortfem_kinds, only: dp
     use fortplot, only: figure, legend, plot, savefig, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: cell_count = 3
     integer, parameter :: edge_curve_points = 12
@@ -27,7 +31,8 @@ program fci_quadrilateral_geometry
     integer :: cell, edge, vertex, sample, point_index, next_edge, unit
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     vertices(:, :, 1) = reshape([ &
         0.0_dp, 0.0_dp, 2.0_dp, 0.0_dp, 2.5_dp, 1.0_dp, 0.0_dp, 1.5_dp], &
         [2, 4])

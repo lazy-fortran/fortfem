@@ -259,7 +259,7 @@ if(FORTFEM_WITH_PLOT AND NOT TARGET fortplot)
     endif()
     FetchContent_Declare(fortplot
         GIT_REPOSITORY https://github.com/lazy-fortran/fortplot.git
-        GIT_TAG 676ef2ab31ac24376250150c3496bfe7a8fe1416
+        GIT_TAG 29464c018da27b18f87b6c5fa1c83b3ebcda33a3
         GIT_SHALLOW FALSE)
     FetchContent_MakeAvailable(fortplot)
 endif()

@@ -8,7 +8,11 @@ program team13_neutral_benchmark
     use fortfem_kinds, only: dp
     use fortplot, only: colorbar, contourf, figure, plot, quiver, savefig, &
         title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: nx = 61, ny = 45
     integer, parameter :: arrow_nx = 16, arrow_ny = 12
@@ -28,7 +32,8 @@ program team13_neutral_benchmark
     real(dp) :: probe_x(nx), probe_b(nx)
     integer :: ix, iy, arrow, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     divergence_error = 0.0_dp
     energy = 0.0_dp
     do ix = 1, nx

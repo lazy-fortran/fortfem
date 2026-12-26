@@ -2,7 +2,11 @@ program acoustic_fem_dtn
     use fortfem_boundary, only: solve_elasticity_planar_acoustic_dtn_p1
     use fortfem_kinds, only: dp
     use fortplot, only: figure, legend, plot, savefig, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: n = 17
     real(dp), parameter :: angular_frequency = 2.3_dp
@@ -26,7 +30,8 @@ program acoustic_fem_dtn
     real(dp) :: numerical(n), spacing
     integer :: dof, node, row, status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     spacing = 1.0_dp/real(n - 1, dp)
     allocate(vertices(2, n*n), triangles(3, 2*(n - 1)**2))
     call build_square_mesh(vertices, triangles)

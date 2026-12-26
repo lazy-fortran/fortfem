@@ -8,7 +8,11 @@ program cgl_pressure_tensor
     use fortplot, only: colorbar, contourf, figure, legend, plot, quiver, savefig, &
         title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: point_count = 161
     integer, parameter :: tensor_nx = 25, tensor_ny = 21
@@ -39,7 +43,8 @@ program cgl_pressure_tensor
     type(fortsparse_status_t) :: status
     integer :: unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
     maximum_trace_error = 0.0_dp
     do point = 1, point_count

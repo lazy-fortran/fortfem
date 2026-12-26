@@ -10,7 +10,11 @@ program iga_polar_feec
     use fortplot, only: add_scatter, colorbar, figure, plot, quiver, savefig, &
         set_yscale, title, xlabel, xlim, ylabel, ylim
     use fortsparse, only: csc_matvec, csc_t, fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: azimuth_count = 64, radial_count = 5
     integer, parameter :: trial_count = 24
@@ -35,7 +39,8 @@ program iga_polar_feec
     type(fortsparse_status_t) :: sparse_status
     integer :: azimuth, radial, status, trial, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     allocate( &
         control_points(2, azimuth_count, radial_count), &
         weights(azimuth_count, radial_count))

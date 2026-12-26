@@ -9,7 +9,11 @@ program team7_neutral_benchmark
     use fortfem_kinds, only: dp
     use fortplot, only: colorbar, contourf, figure, legend, plot, savefig, &
         title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: nx = 81, ny = 61
     integer, parameter :: arrow_nx = 17, arrow_ny = 13
@@ -36,7 +40,8 @@ program team7_neutral_benchmark
     real(dp) :: scale, angle
     integer :: ix, iy, arrow, unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     do ix = 1, nx
         x_grid(ix) = -1.2_dp + 2.4_dp*real(ix - 1, dp)/real(nx - 1, dp)
     end do

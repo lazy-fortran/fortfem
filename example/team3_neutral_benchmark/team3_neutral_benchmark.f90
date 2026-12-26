@@ -7,7 +7,11 @@ program team3_neutral_benchmark
     use fortfem_kinds, only: dp
     use fortplot, only: add_3d_plot, add_parametric_surface, colorbar, contourf, &
         figure, legend, plot, quiver, savefig, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: nx = 81, ny = 61
     integer, parameter :: arrow_nx = 17, arrow_ny = 13
@@ -29,11 +33,10 @@ program team3_neutral_benchmark
     real(dp) :: bx_plus, bx_minus, by_plus, by_minus, step, scale, angle
     real(dp) :: surface_x(ny, nx), surface_y(ny, nx), surface_z(ny, nx)
     real(dp) :: field_scale, arrow_length, arrow_end(3)
-    integer :: ix, iy, arrow, unit, command_status
+    integer :: ix, iy, arrow, unit
 
-    call execute_command_line("mkdir -p "//output_directory, &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
 
     do ix = 1, nx

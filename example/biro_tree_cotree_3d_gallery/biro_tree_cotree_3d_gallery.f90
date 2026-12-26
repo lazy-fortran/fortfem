@@ -14,7 +14,11 @@ program biro_tree_cotree_3d_gallery
     use fortfem_kinds, only: dp
     use fortplot, only: add_3d_plot, add_scatter, colorbar, figure, legend, &
         plot, savefig, title, view_init, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: vertex_count = 8, edge_count = 12
     integer, parameter :: face_count = 6
@@ -74,12 +78,8 @@ program biro_tree_cotree_3d_gallery
     real(dp) :: magnitude(edge_count), edge_length, midpoint(3), tangent(3)
     real(dp) :: vector_potential(3), scale
     integer :: edge, first_node, second_node, face, status, unit
-    integer :: command_status
-
-    command_status = 0
-    call execute_command_line("mkdir -p "//output_directory, &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create Biro 3-D output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     curl_incidence = real(face_edge, dp)
     full_matrix = matmul(transpose(curl_incidence), curl_incidence)

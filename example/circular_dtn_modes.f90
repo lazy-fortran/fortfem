@@ -3,18 +3,21 @@ program circular_dtn_modes
     use fortfem_kinds, only: dp
     use fortplot, only: colorbar, figure, legend, pcolormesh, plot, savefig, &
         title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: point_count = 32
     character(*), parameter :: output_directory = &
         "output/example/circular_dtn_modes"
     complex(dp) :: normal_derivative(point_count), trace(point_count)
     real(dp) :: angle, discarded_relative_norm, theta(point_count)
-    integer :: command_status, point, status
+    integer :: point, status
 
-    call execute_command_line( &
-        "mkdir -p "//output_directory, exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create example output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
 
     ! Boundary data on the unit circle:

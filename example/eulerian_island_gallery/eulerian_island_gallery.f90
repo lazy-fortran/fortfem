@@ -12,7 +12,11 @@ program eulerian_island_gallery
     use fortplot, only: colorbar, contourf, figure, legend, plot, quiver, &
         savefig, title, xlabel, ylabel
     use fortsparse, only: FORTSPARSE_OK, fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: nx = 61, ny = 81
     integer, parameter :: point_count = nx*ny
@@ -45,12 +49,9 @@ program eulerian_island_gallery
     real(dp) :: force_x, force_y, current_density, x, y, psi_value
     real(dp) :: field_norm, event_tolerance
     integer :: ix, iy, point, arrow, unit, event_code, event_index
-    integer :: command_status
     type(fortsparse_status_t) :: status
-
-    command_status = 0
-    call execute_command_line("mkdir -p "//output_directory, exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create island gallery output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
 
     do iy = 1, ny

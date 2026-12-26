@@ -3,7 +3,11 @@ program laplace_symmetric_transmission
     use fortfem_kinds, only: dp
     use fortplot, only: colorbar, figure, legend, pcolormesh, plot, savefig, &
         title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: points_per_side = 5
     integer, parameter :: panel_count = 4 * (points_per_side - 1)
@@ -17,13 +21,11 @@ program laplace_symmetric_transmission
     real(dp) :: panel_end(2, panel_count), panel_start(2, panel_count)
     real(dp) :: vertices(2, vertex_count), volume_load(vertex_count)
     integer :: panel_nodes(2, panel_count), triangles(3, triangle_count)
-    integer :: command_status, panel, status
+    integer :: panel, status
     real(dp) :: error_flux, error_interior, length, normal(2)
 
-    call execute_command_line( &
-        "mkdir -p output/example/laplace_symmetric_transmission", &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create example output directory"
+    call folder_create("output/example/laplace_symmetric_transmission", folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     call build_square_mesh(vertices, triangles)
     call build_square_boundary(vertices, panel_nodes, panel_start, panel_end)

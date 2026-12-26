@@ -14,7 +14,11 @@ program curl_curl_example
     use fortplot, only: add_scatter, colorbar, figure, legend, plot, quiver, &
         savefig, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: maximum_order = 5
     character(*), parameter :: output_directory = "output/example/curl_curl"
@@ -24,7 +28,8 @@ program curl_curl_example
     real(dp) :: vertices(3, 8)
     integer :: order, tetrahedra(4, 6), unit
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call build_cube_mesh(vertices, tetrahedra)
     do order = 1, maximum_order
         call solve_tetra_nedelec_curl_mass( &

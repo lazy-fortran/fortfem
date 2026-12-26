@@ -6,7 +6,11 @@ program regularized_surface_current_layer
     use fortplot, only: figure, legend, plot, savefig, set_xscale, &
         set_yscale, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: component_count = 3
     integer, parameter :: profile_point_count = 241
@@ -41,7 +45,8 @@ program regularized_surface_current_layer
     integer :: level, point, unit, repetition, point_count
     type(fortsparse_status_t) :: status
 
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     current_norm = sqrt(sum(sheet_current_vector**2))
 
     do point = 1, profile_point_count

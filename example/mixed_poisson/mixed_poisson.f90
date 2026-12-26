@@ -18,7 +18,11 @@ program mixed_poisson
     use fortplot, only: colorbar, figure, legend, pcolormesh, plot, savefig, &
         set_xscale, set_yscale, title, xlabel, ylabel
     use fortsparse, only: fortsparse_status_t
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     character(*), parameter :: output_directory = &
         "output/example/mixed_poisson"
@@ -31,7 +35,8 @@ program mixed_poisson
     integer :: level
 
     call init_measures()
-    call execute_command_line("mkdir -p "//output_directory)
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
     call initialize_gallery_sequence()
     call cpu_time(total_start)
     solve_seconds = 0.0_dp

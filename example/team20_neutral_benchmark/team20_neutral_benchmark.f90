@@ -8,7 +8,11 @@ program team20_neutral_benchmark
     use fortfem_kinds, only: dp
     use fortplot, only: add_3d_plot, add_parametric_surface, colorbar, contourf, &
         figure, legend, plot, quiver, savefig, title, xlabel, ylabel
+    use fortstd_status, only: status_t
+    use fortstd_system, only: folder_create
     implicit none
+
+    type(status_t) :: folder_status
 
     integer, parameter :: nx = 81, ny = 61
     integer, parameter :: ntheta = 48, nz_surface = 25
@@ -28,11 +32,10 @@ program team20_neutral_benchmark
     real(dp) :: bz_plus, bz_minus, scale, theta, radius
     real(dp) :: pole_x(5), pole_y(5), yoke_x(97), yoke_y(97)
     real(dp) :: coil_x(97), coil_y(97), probe_x(nx), probe_b(nx)
-    integer :: ix, iy, iz, itheta, arrow, unit, command_status
+    integer :: ix, iy, iz, itheta, arrow, unit
 
-    call execute_command_line("mkdir -p "//output_directory, &
-        exitstat=command_status)
-    if (command_status /= 0) error stop "cannot create output directory"
+    call folder_create(output_directory, folder_status, parents=.true.)
+    if (.not. folder_status%ok()) error stop folder_status%message
 
     do ix = 1, nx
         x_grid(ix) = -1.30_dp + 2.60_dp*real(ix - 1, dp)/real(nx - 1, dp)
