@@ -28,6 +28,7 @@ module fortfem_spline_derham
     !! E x T' degrees of freedom are b2 on xi1-edges and -b1 on xi2-edges.
     !! The projections use the geometric degrees of freedom at the Greville
     !! points (values, edge integrals, cell integrals), so d Pi = Pi d.
+    use, intrinsic :: ieee_arithmetic, only: ieee_quiet_nan, ieee_value
     use fortfem_kinds, only: dp
     use fortfem_gll_line, only: gauss_rule
     use fortfem_element_to_csr, only: csr_matrix_t
@@ -1009,10 +1010,16 @@ contains
             b(i, i) = 1.0_dp
         end do
         call dgesv(size(a, 1), size(a, 1), m, size(a, 1), pivot, b, size(a, 1), info)
+        if (info /= 0) b = no_number()
         if (tol > 0.0_dp) then
             where (abs(b) < tol*maxval(abs(b))) b = 0.0_dp
         end if
     end function truncated_inverse
+
+    pure real(dp) function no_number()
+        !! The solution of a singular system, which must not look like a result.
+        no_number = ieee_value(1.0_dp, ieee_quiet_nan)
+    end function no_number
 
     pure subroutine edge_rule(breaks, a, b, count)
         real(dp), intent(in) :: breaks(:), a, b
@@ -2140,9 +2147,11 @@ contains
         allocate(pivot(max(size(a, 1), size(b, 1))))
         call dgesv(size(a, 1), size(sigma, 2), m, size(a, 1), pivot, sigma, &
             size(a, 1), info)
+        if (info /= 0) sigma = no_number()
         r = transpose(sigma)
         m = b
         call dgesv(size(b, 1), size(r, 2), m, size(b, 1), pivot, r, size(b, 1), info)
+        if (info /= 0) r = no_number()
         sigma = transpose(r)
     end subroutine solve2
 
