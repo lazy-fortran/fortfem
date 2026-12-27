@@ -139,7 +139,7 @@ contains
         complex(dp), allocatable :: basis_fields(:, :), basis_fields_dot(:, :)
         integer, allocatable :: edge_triangles(:, :), edge_vertices(:, :)
         real(dp), allocatable :: eta(:), weights(:), xi(:)
-        integer :: status
+        integer, intent(out) :: status
 
         magnetic_field_dot = cmplx(0.0_dp, 0.0_dp, dp)
         status = 1
@@ -192,7 +192,7 @@ contains
         complex(dp), allocatable :: magnetic_fields(:, :)
         integer, allocatable :: edge_triangles(:, :), edge_vertices(:, :)
         real(dp), allocatable :: eta(:), weights(:), xi(:)
-        integer :: status
+        integer, intent(out) :: status
 
         vertices_bar = 0.0_dp
         parameters_bar = 0.0_dp
@@ -1799,7 +1799,8 @@ contains
         complex(dp) :: curl_integrand(3), curl_integrand_dot(3)
         complex(dp) :: gradient_green(3), gradient_green_dot(3), green, green_dot
         complex(dp) :: q, q_dot
-        integer :: basis, node, panel, status
+        integer, intent(out) :: status
+        integer :: basis, node, panel
 
         magnetic_fields = cmplx(0.0_dp, 0.0_dp, dp)
         magnetic_fields_dot = cmplx(0.0_dp, 0.0_dp, dp)
@@ -1882,7 +1883,8 @@ contains
         complex(dp) :: gradient_bar(3), wave_factor, unit_factor
         complex(dp) :: seed(3)
         integer :: basis, local, node, panel, status_local
-        integer :: vertex, status
+        integer, intent(out) :: status
+        integer :: vertex
 
         vertices_bar = 0.0_dp
         parameters_bar = 0.0_dp
