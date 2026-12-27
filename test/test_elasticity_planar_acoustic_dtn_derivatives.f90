@@ -75,24 +75,39 @@ program test_elasticity_planar_acoustic_dtn_derivatives
     do k = 1, 2*nv
         u_bar(k) = cmplx(sin(0.7_dp*k), cos(1.9_dp*k), dp)
     end do
-    call solve_elasticity_planar_acoustic_dtn_p1_vjp(vertices, triangles, inodes, &
-        normals, omega, c, rho_f, period, 2, e, nu, rho_s, load, pinc, dofs, &
-        values, u_bar, v_bar, omega_bar, c_bar, rho_f_bar, e_bar, nu_bar, &
-        rho_s_bar, p_bar, status, absorbing_edges=edges, absorbing_normals=anormals)
-    call record(status == 0, "VJP succeeds")
-    lhs = real(sum(conjg(u_bar)*u_dot), dp)
-    rhs = sum(v_bar*v_dot) + omega_bar*omega_dot + &
-        real(conjg(c_bar)*c_dot, dp) + rho_f_bar*rho_f_dot + &
-        real(conjg(e_bar)*e_dot, dp) + nu_bar*nu_dot + rho_s_bar*rho_s_dot + &
-        real(sum(conjg(p_bar)*p_dot), dp)
-    write (*, "(a,2es24.15)") "dot test ", lhs, rhs
-    call record(abs(lhs - rhs) <= 1.0e-10_dp*abs(lhs), &
-        "VJP is the adjoint of the JVP")
+    call check_adjoint("normals along an axis")
+    normals(1, :) = 0.6_dp                          ! both components are coupled
+    normals(2, :) = 0.8_dp
+    call solve_elasticity_planar_acoustic_dtn_p1_jvp(vertices, triangles, &
+        inodes, normals, omega, c, rho_f, period, 2, e, nu, rho_s, load, pinc, &
+        dofs, values, v_dot, omega_dot, c_dot, rho_f_dot, e_dot, nu_dot, &
+        rho_s_dot, p_dot, u_dot, status, absorbing_edges=edges, &
+        absorbing_normals=anormals)
+    call record(status == 0, "JVP succeeds: tilted normals")
+    call check_adjoint("tilted normals")
 
     call check_summary("Planar elastic-acoustic DtN solver derivatives")
     if (.not. all_passed) error stop 1
 
 contains
+
+    subroutine check_adjoint(name)
+        character(*), intent(in) :: name
+
+        call solve_elasticity_planar_acoustic_dtn_p1_vjp(vertices, triangles, inodes, &
+            normals, omega, c, rho_f, period, 2, e, nu, rho_s, load, pinc, dofs, &
+            values, u_bar, v_bar, omega_bar, c_bar, rho_f_bar, e_bar, nu_bar, &
+            rho_s_bar, p_bar, status, absorbing_edges=edges, absorbing_normals=anormals)
+        call record(status == 0, "VJP succeeds: "//name)
+        lhs = real(sum(conjg(u_bar)*u_dot), dp)
+        rhs = sum(v_bar*v_dot) + omega_bar*omega_dot + &
+            real(conjg(c_bar)*c_dot, dp) + rho_f_bar*rho_f_dot + &
+            real(conjg(e_bar)*e_dot, dp) + nu_bar*nu_dot + rho_s_bar*rho_s_dot + &
+            real(sum(conjg(p_bar)*p_dot), dp)
+        write (*, "(a,2es24.15)") "dot test ", lhs, rhs
+        call record(abs(lhs - rhs) <= 1.0e-10_dp*abs(lhs), &
+            "VJP is the adjoint of the JVP: "//name)
+    end subroutine check_adjoint
 
     subroutine central_difference(weights, derivative)
         real(dp), intent(in) :: weights(8)
