@@ -6,8 +6,6 @@ module fortfem_toroidal_coordinates
         generated_toroidal_point_to_cartesian_jvp
     use fortfem_generated_toroidal_coordinates_vjp, only: &
         generated_toroidal_point_to_cartesian_vjp
-    use fortfem_generated_cartesian_to_toroidal, only: &
-        generated_cartesian_to_toroidal
     use fortfem_generated_cartesian_to_toroidal_jvp, only: &
         generated_cartesian_to_toroidal_jvp
     use fortfem_generated_cartesian_to_toroidal_vjp, only: &

@@ -6,27 +6,12 @@ program test_iga_fourier_facade_consumers
     !! compatibility umbrella.
     use check, only: check_condition, check_summary
     use fortfem_core, only: cartesian_to_toroidal, &
-        evaluate_axis_regular_radial_basis, evaluate_nested_surface_geometry, &
         toroidal_point_to_cartesian
     use fortfem_feec, only: &
-        apply_fci_parallel_diffusion, &
-        apply_fci_parallel_gradient, &
-        assemble_bspline_h1_operator_csc, assemble_tensor_diffusion_matrix, &
-        compute_fci_curved_polygon_cell_areas_2d, &
-        compute_fci_curved_quadrilateral_cell_areas_2d, &
-        compute_fci_cubic_curved_polygon_cell_areas_2d, &
-        compute_fci_polygon_cell_areas_2d, &
-        compute_fci_quadrilateral_cell_areas_2d, &
-        compute_fci_quartic_curved_polygon_cell_areas_2d, &
-        compute_fci_quintic_curved_polygon_cell_areas_2d, &
-        compute_fci_sextic_curved_polygon_cell_areas_2d, &
-        evaluate_bspline_basis, evaluate_field_aligned_flux, &
-        trace_fci_field_line_rk4
+        evaluate_field_aligned_flux
     use fortfem_fourier, only: &
         scalar_reluctivity_curvilinear_fourier_coefficients, toroidal_p
     use fortfem_kinds, only: dp
-    use fortfem_time, only: &
-        advance_bspline_jorek_poloidal_flux_midpoint_steps
     use fortsparse, only: fortsparse_status_t
     implicit none
 

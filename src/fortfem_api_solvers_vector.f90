@@ -5,7 +5,7 @@ module fortfem_api_solvers_vector
     use fortfem_api_forms, only: compile_vector_form_csc, &
         compile_vector_form_rhs, form_equation_t
     use fortfem_advanced_solvers, only: solver_options_t, solver_stats_t, &
-        solver_options, cg_solve, pcg_solve, bicgstab_solve, gmres_solve
+        solver_options, gmres_solve
     use fortfem_basis_edge_2d, only: edge_basis_2d_t
     use fortfem_sparse_direct, only: sparse_direct_solve_csc
     use fortnum_linalg, only: dense_solve

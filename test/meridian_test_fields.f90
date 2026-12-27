@@ -6,7 +6,7 @@ module meridian_test_fields
     use fortfem_meridian_feec_n, only: meridian_feec_t, meridian_load, &
         meridian_real_to_complex
     use fortfem_sparse_direct, only: sparse_direct_solve_once
-    use fortsparse, only: csc_from_triplet, csc_z_t, csc_t, fortsparse_status_t, &
+    use fortsparse, only: csc_from_triplet, csc_z_t, fortsparse_status_t, &
         status_ok
     implicit none
     private

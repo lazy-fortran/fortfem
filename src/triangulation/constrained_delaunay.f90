@@ -16,8 +16,8 @@ module constrained_delaunay
     use fortfem_kinds, only: dp
     use delaunay_types
     use geometric_predicates
-    use point_location, only: locate_point, build_adjacency, LOCATION_INSIDE, &
-        LOCATION_ON_EDGE, LOCATION_NOT_FOUND
+    use point_location, only: locate_point, build_adjacency, &
+        LOCATION_NOT_FOUND
     use bowyer_watson
     implicit none
 

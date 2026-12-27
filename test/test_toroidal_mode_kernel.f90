@@ -9,7 +9,7 @@ program test_toroidal_mode_kernel
     use check, only: check_condition, check_summary
     use fortfem_kinds, only: dp
     use fortnum_special_elliptic, only: ellip_k_from_complement
-    use fortfem_axisymmetric_gs_kernel, only: gs_green, gs_green_gradient, &
+    use fortfem_axisymmetric_gs_kernel, only: gs_green_gradient, &
         gs_rect_coil_t, gs_rect_coil_flux, gs_mu0
     use fortfem_toroidal_mode_kernel, only: tm_green, tm_green_modes, &
         tm_green_gradient, tm_green_hessian, tm_green_operator, &

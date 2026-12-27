@@ -105,7 +105,6 @@ program test_meridian_cylinder_chart
     use fortfem_meridian_feec_n, only: meridian_feec_t, meridian_feec_build, &
         meridian_op_complex, meridian_zcsc_matmul, meridian_error_norm, &
         meridian_stiffness, meridian_lagrange_nodes
-    use fortnum_special_bessel, only: bessel_in, bessel_kn
     use fortsparse, only: csc_matvec, csc_z_t
     use meridian_test_fields, only: solve_z, zero_rows
     use meridian_test_meshes, only: make_annulus_mesh

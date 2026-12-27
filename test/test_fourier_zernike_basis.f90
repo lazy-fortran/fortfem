@@ -1,7 +1,7 @@
 program test_fourier_zernike_basis
     use check, only: check_condition, check_summary
     use fortfem_fourier_zernike_basis, only: &
-        FOURIER_ZERNIKE_PARITY_EVEN, FOURIER_ZERNIKE_PARITY_ODD, &
+        FOURIER_ZERNIKE_PARITY_EVEN, &
         build_fourier_zernike_basis, evaluate_fourier_zernike_radial, &
         fourier_zernike_basis_t, fourier_zernike_mode_requirements, &
         validate_fourier_zernike_basis

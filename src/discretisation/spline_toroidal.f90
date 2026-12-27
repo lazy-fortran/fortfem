@@ -17,7 +17,7 @@ module fortfem_spline_toroidal
     use fortfem_element_to_csr, only: csr_matrix_t
     use fortfem_spline_space, only: spline_space_t, spline_cell_broken
     use fortfem_spline_eval, only: spline_quadrature_t, spline_cell_xi_basis, &
-        spline_cell_xi_jets, spline_evaluate_at
+        spline_evaluate_at
     implicit none
     private
 

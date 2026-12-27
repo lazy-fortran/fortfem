@@ -2,8 +2,7 @@ program test_debug_location
     use fortfem_kinds, only: dp
     use delaunay_types, only: mesh_t
     use bowyer_watson, only: delaunay_triangulate
-    use point_location, only: build_adjacency, locate_point,                     &
-        LOCATION_INSIDE, LOCATION_ON_EDGE, LOCATION_NOT_FOUND
+    use point_location, only: build_adjacency, locate_point
     implicit none
 
     type(mesh_t) :: mesh

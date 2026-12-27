@@ -1,7 +1,5 @@
 module fortfem_toroidal_poisson_dtn_ad
     !! Analytical products for toroidal P harmonics and the exterior DtN map.
-    use fortfem_generated_toroidal_poisson_products, only: &
-        generated_toroidal_poisson_products
     use fortfem_generated_toroidal_poisson_products_jvp, only: &
         generated_toroidal_poisson_products_jvp
     use fortfem_generated_toroidal_poisson_products_vjp, only: &

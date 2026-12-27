@@ -81,7 +81,7 @@ program test_lab_unstructured_mesh
     use fortfem_island_quad_mesh, only: island_chain_t, island_mesh_counts_t, &
                                         island_chain_quad_mesh
     use fortfem_element_to_csr, only: csr_matrix_t
-    use lab_unstructured_mesh_callbacks, only: coefficient, gradient, identity, laplacian, level, torus, delta, pi
+    use lab_unstructured_mesh_callbacks, only: coefficient, gradient, identity, laplacian, level, torus, pi
     implicit none
     character(len=*), parameter :: data = 'test/data/gmsh/'
     type(tensor_mesh_t) :: mesh, other

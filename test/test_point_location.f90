@@ -9,8 +9,7 @@ program test_point_location
     !    5. Performance comparison with linear search
     !
     use fortfem_kinds, only: dp
-    use delaunay_types, only: mesh_t, point_t, create_mesh, add_point,           &
-        add_triangle
+    use delaunay_types, only: mesh_t, point_t
     use bowyer_watson, only: delaunay_triangulate
     use point_location, only: locate_point, build_adjacency,                     &
         LOCATION_INSIDE, LOCATION_ON_EDGE, LOCATION_NOT_FOUND

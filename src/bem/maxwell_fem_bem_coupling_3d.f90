@@ -17,7 +17,6 @@ module fortfem_maxwell_fem_bem_coupling_3d
         assemble_maxwell_torus_curved_efie_rwg_3d, &
         evaluate_maxwell_torus_curved_rwg_basis
     use fortfem_maxwell_rwg_surface, only: &
-        assemble_maxwell_rwg_mass_matrix, &
         build_maxwell_rwg_surface_space, &
         evaluate_maxwell_rwg_basis, &
         map_maxwell_rwg_to_tetra_nedelec_edges

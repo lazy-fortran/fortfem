@@ -2,14 +2,7 @@ program test_nonlinear_resistive_mhd_composition
     use check, only: check_condition, check_summary
     use fortfem_interop, only: &
         RESISTIVE_MHD_AMPERE, &
-        RESISTIVE_MHD_ANISOTROPIC_TRANSPORT, &
         RESISTIVE_MHD_BLOCK_COUNT, &
-        RESISTIVE_MHD_FARADAY, &
-        RESISTIVE_MHD_FREE_BOUNDARY, &
-        RESISTIVE_MHD_MOMENTUM, &
-        RESISTIVE_MHD_PRESSURE, &
-        RESISTIVE_MHD_TENSOR, &
-        RESISTIVE_MHD_WALL, &
         assemble_nonlinear_resistive_mhd_residual, &
         assemble_nonlinear_resistive_mhd_residual_jvp, &
         assemble_nonlinear_resistive_mhd_residual_vjp, &

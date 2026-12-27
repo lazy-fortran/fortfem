@@ -5,7 +5,7 @@ module tc_segment
     use tc_alloc
     use tc_geom, only: ccw_v
     use tc_locate, only: locate, finddirection, makevertexmap, LOC_ONVERTEX, &
-                         DIR_WITHIN, DIR_LEFTCOLLINEAR, DIR_RIGHTCOLLINEAR
+                         DIR_LEFTCOLLINEAR, DIR_RIGHTCOLLINEAR
     use tc_flip, only: flip
     use tc_insert, only: insertsubseg, insertvertex, IV_SUCCESS
     use tc_geom, only: incircle_v

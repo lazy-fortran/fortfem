@@ -6,8 +6,7 @@ module fortfem_triangle_nedelec_second_kind
         triangle_rt_basis_t, triangle_rt_dof_count
     use fortnum_linalg, only: dense_solve
     use fortnum_quadrature, only: gauss_legendre_ab
-    use fortfem_polynomial_candidate_jets, only: evaluate_monomial_jet2, &
-        integer_power => evaluate_integer_power
+    use fortfem_polynomial_candidate_jets, only: evaluate_monomial_jet2
     implicit none
 
     private

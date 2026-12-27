@@ -2,7 +2,7 @@ program test_critical_point_metadata
     use check, only: check_condition, check_summary
     use fortfem_critical_point_metadata, only: &
         CRITICAL_CONTOUR_LIMITER, CRITICAL_CONTOUR_NONE, &
-        CRITICAL_CONTOUR_SEPARATRIX, CRITICAL_POINT_DEGENERATE, &
+        CRITICAL_CONTOUR_SEPARATRIX, &
         CRITICAL_POINT_O_POINT, CRITICAL_POINT_REGULAR, CRITICAL_POINT_X_POINT, &
         critical_point_metadata_t, evaluate_critical_point_metadata, &
         evaluate_critical_point_metadata_jvp, evaluate_critical_point_metadata_vjp, &

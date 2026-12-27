@@ -105,7 +105,7 @@ program test_equilibrated_hcurl_meridian_sheet
         meridian_mesh_from_map
     use fortfem_meridian_feec_n, only: meridian_feec_build, meridian_feec_t
     use meridian_test_fields, only: project
-    use equilibrated_hcurl_meridian_sheet_callbacks, only: load, piecewise_a, piecewise_j, ca1, ca2, mode, mm, sign_g, upper, boundary_scale
+    use equilibrated_hcurl_meridian_sheet_callbacks, only: load, piecewise_a, piecewise_j, mode, mm, sign_g, upper, boundary_scale
     implicit none
 
     type(meridian_feec_t) :: fs, fsd

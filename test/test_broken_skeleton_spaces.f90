@@ -2,7 +2,7 @@ program test_broken_skeleton_spaces
     use check, only: check_condition, check_summary
     use fortfem_feec, only: &
         BROKEN_SPACE_H1, BROKEN_SPACE_HCURL, BROKEN_SPACE_HDIV, &
-        BROKEN_SPACE_L2, SKELETON_SPACE_NORMAL, SKELETON_SPACE_SCALAR, &
+        BROKEN_SPACE_L2, SKELETON_SPACE_NORMAL, &
         SKELETON_SPACE_TANGENTIAL, broken_space_layout_global_count, &
         broken_space_layout_maps, broken_space_layout_t, &
         initialize_broken_space_layout, initialize_skeleton_space_layout, &

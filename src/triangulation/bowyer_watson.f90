@@ -17,7 +17,7 @@ module bowyer_watson
     use delaunay_types
     use geometric_predicates
     use point_location, only: build_adjacency, locate_point, LOCATION_INSIDE,    &
-        LOCATION_ON_EDGE, LOCATION_NOT_FOUND
+        LOCATION_ON_EDGE
     implicit none
 
     private
