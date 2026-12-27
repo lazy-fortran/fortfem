@@ -9,10 +9,9 @@ program test_robust_predicates
     !
     use fortfem_kinds, only: dp
     use robust_predicates, only: robust_coords_t, init_robust_coords,            &
-        to_integer_coords, orient2d_robust, incircle_robust,                     &
+        orient2d_robust, incircle_robust,                     &
         ORIENT_CCW, ORIENT_CW, ORIENT_COLLINEAR
     use check, only: check_condition, check_summary
-    use, intrinsic :: iso_fortran_env, only: int64
     implicit none
 
     call test_orientation_basic()

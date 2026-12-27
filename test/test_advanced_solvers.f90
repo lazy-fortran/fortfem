@@ -1,9 +1,7 @@
 program test_advanced_solvers
     use fortfem_kinds, only: dp
     use fortfem_advanced_solvers, only: solver_options_t, solver_stats_t, &
-        solver_options, solve, solve_sparse, &
-        jacobi_preconditioner, &
-        ilu_preconditioner
+        solver_options, solve, solve_sparse
     use fortfem_sparse_matrix, only: sparse_matrix_t, sparse_from_dense, &
         spmv
     use fortsparse, only: csc_is_valid

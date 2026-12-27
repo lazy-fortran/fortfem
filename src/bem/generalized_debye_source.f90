@@ -14,7 +14,6 @@ module fortfem_generalized_debye_source
     !! The contract is the coordinate layer needed before a BIEST-like
     !! second-kind operator.  It remains useful for RWG/BC, high-order traces,
     !! IGA, and nonmatching surface spaces because all maps are explicit.
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fortfem_kinds, only: dp
     use fortfem_finite, only: finite_complex => all_finite
     implicit none

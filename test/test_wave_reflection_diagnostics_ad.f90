@@ -5,7 +5,6 @@ program test_wave_reflection_diagnostics_ad
         evaluate_weighted_complex_error_jvp, &
         evaluate_weighted_complex_error_vjp, &
         evaluate_weighted_reflection_coefficient, &
-        evaluate_weighted_reflection_coefficient_jvp, &
         evaluate_weighted_reflection_coefficient_vjp
     use fortfem_kinds, only: dp
     implicit none

@@ -9,7 +9,6 @@ module fortfem_oracle_performance_ledger
     !! warmup count, and repetition count must agree before metrics are mixed.
     !! No external executable, reader, or license is selected here.
     use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
-    use, intrinsic :: iso_fortran_env, only: int64
     use fortfem_kinds, only: dp
     use fortfem_finite, only: finite_real => all_finite
     use fortfem_oracle_manifest, only: &

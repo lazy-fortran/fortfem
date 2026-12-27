@@ -13,12 +13,12 @@ program test_axisymmetric_gs_boundary_operators_2d
     !!    map.
     use check, only: check_condition, check_summary
     use fortfem_kinds, only: dp
-    use fortfem_axisymmetric_gs_kernel, only: gs_green, gs_green_gradient
+    use fortfem_axisymmetric_gs_kernel, only: gs_green_gradient
     use fortfem_axisymmetric_gs_boundary_operators_2d, only: &
         gs_bem_curve_t, gs_bem_operators_t, gs_bem_curve_from_nodes, &
         gs_bem_assemble, gs_bem_steklov_symmetric, gs_bem_steklov_jn, &
         gs_bem_neumann_to_dirichlet, gs_bem_dual_norm_squared, &
-        gs_bem_exterior_neumann, gs_bem_panel_point, gs_bem_trace_value, &
+        gs_bem_exterior_neumann, gs_bem_panel_point, &
         gs_bem_flux_value, gs_bem_trace_node_index
     implicit none
 

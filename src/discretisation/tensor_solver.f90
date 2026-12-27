@@ -2,7 +2,7 @@ module fortfem_tensor_solver
     use, intrinsic :: iso_fortran_env, only: dp => real64
     use fortfem_tensor_mesh, only: tensor_mesh_t, build_tensor_mesh
     use fortfem_tensor_operator, only: tensor_operator_t, build_tensor_operator, &
-                     apply_tensor_operator, tensor_diagonal, assemble_tensor_operator, &
+                     apply_tensor_operator, tensor_diagonal, &
                                        diffusion_coefficient
     use fortfem_tensor_contractions, only: tensor_contract
     use fortfem_tensor_seam, only: tensor_seam_t, identity_tensor_seam, &

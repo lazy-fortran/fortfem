@@ -84,7 +84,6 @@ program test_verified_bernstein_majorant
         equilibrated_flux_estimate_t, EQUILIBRATION_OK
     use fortfem_verified_bernstein_majorant, only: verified_bernstein_majorant, &
         VERIFIED_BERNSTEIN_OK, VERIFIED_BERNSTEIN_BAD_SOURCE
-    use fortfem_verified_bernstein_products, only: verified_bernstein_affine_product
     use verified_bernstein_majorant_callbacks, only: numerator, tail, tail_mode, mode, vertices, triangles
     implicit none
     real(dp), parameter :: pi = acos(-1.0_dp)

@@ -3,7 +3,7 @@ program test_lshape_hole_refinement_comparison
     !> including one level of uniform mesh refinement, and write plots.
     use fortfem_kinds, only : dp
     use fortfem_boundary, only : boundary_t
-    use fortfem_core, only : mesh_t, l_shape_boundary, mesh_from_boundary, &
+    use fortfem_core, only : mesh_t, l_shape_boundary, &
         refine_uniform
     use fortfem_api_mesh, only : mesh_from_arrays, mesh_from_triangle_files
     use fortfem_plot, only : plot

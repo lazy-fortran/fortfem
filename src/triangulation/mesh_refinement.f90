@@ -24,7 +24,7 @@ module mesh_refinement
     use fortfem_kinds, only: dp
     use delaunay_types, only: mesh_t, point_t, add_point
     use geometric_predicates, only: triangle_area, triangle_angles,           &
-        circumcenter, geometric_tolerance, disable_robust_predicates
+        geometric_tolerance, disable_robust_predicates
     use bowyer_watson, only: insert_point
     use point_location, only: build_adjacency, locate_point
     implicit none

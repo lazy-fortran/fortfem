@@ -77,7 +77,6 @@ module fortfem_boundary
     use fortfem_curved_acoustic_displacement_ntd_2d, only: &
         apply_curved_acoustic_displacement_ntd_2d, &
         assemble_curved_acoustic_displacement_ntd_form_2d
-    use fortfem_kinds, only: dp
     use fortfem_laplace_boundary_operators_2d, only: &
         assemble_laplace_adjoint_double_layer_constant, &
         assemble_laplace_double_layer_constant, &

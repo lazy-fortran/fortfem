@@ -4,7 +4,7 @@ program test_delaunay_triangulation
     use triangulation_fortran, only: triangulation_result_t, triangulate_fortran, &
         cleanup_triangulation
     use delaunay_types, only: point_t
-    use geometric_predicates, only: orientation, ORIENTATION_CCW, ORIENTATION_CW
+    use geometric_predicates, only: orientation
     implicit none
 
     integer :: test_count = 0, passed_tests = 0

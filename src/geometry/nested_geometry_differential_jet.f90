@@ -10,7 +10,6 @@ module fortfem_nested_geometry_differential_jet
     !! derivatives are zero.  A caller needing a contravariant limit must
     !! supply that limit separately.  This explicit branch keeps a hidden
     !! division by zero out of generated/client code.
-    use, intrinsic :: ieee_arithmetic, only: ieee_is_finite
     use fortfem_kinds, only: dp
     use fortfem_finite, only: all_finite
     use fortsparse, only: fortsparse_status_t, status_set, &

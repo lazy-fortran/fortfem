@@ -1,8 +1,4 @@
 module fortfem_api_solvers_laplacian
-    use fortfem_kinds, only: dp
-    use fortfem_api_types, only: function_space_t, function_t, &
-        dirichlet_bc_t, neumann_bc_t
-    use fortfem_api_forms, only: form_equation_t
     use fortfem_solvers_laplacian, only: assemble_laplacian_system, &
         solve_scalar, solve_laplacian_problem, solve_generic_problem
     use fortfem_solvers_p2, only: solve_laplacian_problem_p2

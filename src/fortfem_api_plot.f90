@@ -23,8 +23,6 @@ module fortfem_api_plot
 contains
 
     subroutine plot_function_scalar(uh, filename, title, colormap)
-        use fortplot, only: figure, contour_filled, xlabel, ylabel, &
-            plot_title => title, savefig, pcolormesh, add_plot
         type(function_t), intent(in) :: uh
         character(len=*), intent(in), optional :: filename
         character(len=*), intent(in), optional :: title
@@ -55,8 +53,6 @@ contains
     end subroutine plot_function_scalar
 
     subroutine plot_vector_function(Eh, filename, title, plot_type)
-        use fortplot, only: figure, streamplot, xlabel, ylabel, &
-            plot_title => title, savefig
         type(vector_function_t), intent(in) :: Eh
         character(len=*), intent(in), optional :: filename
         character(len=*), intent(in), optional :: title
@@ -140,7 +136,7 @@ contains
 
     subroutine render_scalar_solution(uh, x_grid, y_grid, z_grid, &
             title_text, cmap, output_filename)
-        use fortplot, only: figure, contour_filled, xlabel, ylabel, &
+        use fortplot, only: figure, xlabel, ylabel, &
             plot_title => title, savefig, pcolormesh, add_plot
         type(function_t), intent(in) :: uh
         real(dp), intent(in) :: x_grid(:)

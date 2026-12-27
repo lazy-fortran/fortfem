@@ -8,7 +8,7 @@ module tc_enforce
     use tc_geom, only: ccw_v, incircle_v
     use tc_flip, only: flip
     use tc_insert, only: insertvertex, undovertex, &
-                         IV_SUCCESS, IV_ENCROACHING, IV_VIOLATING, IV_DUPLICATE
+                         IV_SUCCESS, IV_ENCROACHING, IV_VIOLATING
     use tc_qtest, only: checkseg4encroach, testtriangle, findcircumcenter, &
                         enqueuebadtriang, dequeuebadtriang, badtri_release, &
                         badsubseg_dealloc, tallyencs, tallyfaces

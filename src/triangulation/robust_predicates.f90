@@ -20,7 +20,7 @@ module robust_predicates
     !
     !  Reference: FreeFEM/BAMG uses MaxICoor = 2^30 - 1 = 1073741823
     !
-    use, intrinsic :: iso_fortran_env, only: int32, int64
+    use, intrinsic :: iso_fortran_env, only: int64
     use fortfem_kinds, only: dp
     implicit none
 

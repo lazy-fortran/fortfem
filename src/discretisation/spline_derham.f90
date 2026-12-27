@@ -32,7 +32,6 @@ module fortfem_spline_derham
     use fortfem_gll_line, only: gauss_rule
     use fortfem_element_to_csr, only: csr_matrix_t
     use fortfem_bspline_feec, only: evaluate_bspline_basis
-    use fortfem_spline_layout, only: block_layout_t
     use fortfem_spline_space, only: spline_space_t, spline_greville
     use fortfem_spline_eval, only: spline_quadrature_t
     use fortfem_spline_toroidal, only: spline_toroidal_t, spline_toroidal_periodic, &

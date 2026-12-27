@@ -1,7 +1,5 @@
 module fortfem_helmholtz_representation_ad_3d
     use fortfem_kinds, only: dp
-    use fortfem_helmholtz_representation_3d, only: &
-        evaluate_helmholtz_representation_torus_curved_3d
     use fortfem_torus_curved_panel, only: &
         evaluate_torus_curved_panel, evaluate_torus_curved_panel_jvp, &
         evaluate_torus_curved_panel_vjp

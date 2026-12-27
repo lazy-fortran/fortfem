@@ -14,10 +14,9 @@ module geometric_predicates
     !  Reference: FreeFEM/BAMG integer coordinate strategy
     !
     use fortfem_kinds, only: dp
-    use delaunay_types, only: point_t, triangle_t, mesh_t
+    use delaunay_types, only: point_t, mesh_t
     use robust_predicates, only: robust_coords_t, init_robust_coords,            &
-        orient2d_robust, incircle_robust,                                        &
-        ORIENT_CCW, ORIENT_CW, ORIENT_COLLINEAR
+        orient2d_robust, incircle_robust
     implicit none
 
     private

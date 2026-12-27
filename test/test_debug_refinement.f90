@@ -1,14 +1,12 @@
 program test_debug_refinement
     !> Debug test for mesh refinement issues
     use fortfem_kinds, only: dp
-    use delaunay_types, only: mesh_t, point_t, add_point, add_triangle,       &
-        create_mesh, destroy_mesh
+    use delaunay_types, only: mesh_t, point_t, add_point, &
+        destroy_mesh
     use bowyer_watson, only: insert_point, find_cavity, delaunay_triangulate
     use geometric_predicates, only: circumcenter, triangle_area,              &
-        triangle_angles, disable_robust_predicates, is_robust_mode,           &
-        init_robust_predicates
+        triangle_angles, disable_robust_predicates, is_robust_mode
     use constrained_delaunay, only: constrained_delaunay_triangulate
-    use mesh_refinement, only: refine_delaunay
     use point_location, only: build_adjacency
     implicit none
 

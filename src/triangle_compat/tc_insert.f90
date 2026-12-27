@@ -5,8 +5,8 @@ module tc_insert
     use tc_state
     use tc_alloc
     use tc_flip, only: unflip
-    use tc_geom, only: ccw_v, incircle_v
-    use tc_locate, only: preciselocate, locate, LOC_INTRIANGLE, LOC_ONEDGE, &
+    use tc_geom, only: incircle_v
+    use tc_locate, only: preciselocate, locate, LOC_ONEDGE, &
                          LOC_ONVERTEX, LOC_OUTSIDE
     use tc_qtest, only: checkseg4encroach, testtriangle, badsubseg_alloc
     implicit none
@@ -195,7 +195,7 @@ contains
                 segmentdest = seg_dest(s, splitseg_l)
                 splitseg_l = s_sym(splitseg_l)
                 rightsubseg = s_pivot(s, splitseg_l)
-                call insertsubseg(s, newbotright, s%smark(s_slot(splitseg_l)))
+                call insertsubseg(s, newbotright, (s%smark(s_slot(splitseg_l))))
                 newsubseg = ts_pivot(s, newbotright)
                 call set_seg_org(s, newsubseg, segmentorg)
                 call set_seg_dest(s, newsubseg, segmentdest)
