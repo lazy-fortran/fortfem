@@ -1162,6 +1162,7 @@ contains
         nc = fs%sp(trial)%nloc
         nt = fs%mm%topology%n_triangles
         nl = fs%sp(space)%nloc
+        nk = 3*fs%nq
         allocate (rows(nl*nc*nt), cols(nl*nc*nt), vals(nl*nc*nt))
         bad = 0
         !$omp parallel if(nt >= par_min) default(shared) &
@@ -1170,7 +1171,6 @@ contains
         ! The element matrix sum_q w_q phi_i(q) . chi_j(q) is one product of
         ! the weighted test values and the trial values over all quadrature
         ! points and components.
-        nk = 3*fs%nq
         allocate (phi(3, nl), chi(3, nc), ml(nl, nc), pw(nk, nl), cw(nk, nc))
         !$omp do schedule(static)
         do t = 1, nt
