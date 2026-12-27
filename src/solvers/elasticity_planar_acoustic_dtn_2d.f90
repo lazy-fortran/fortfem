@@ -532,6 +532,7 @@ contains
                 end do
             end do
         else
+            allocate(block_bar(2*m, 2*m, 1))
             call block_csc_gather(system%pattern, system%interface_group, &
                 values_bar, block_bar)
             allocate(form_bar(m, m))
