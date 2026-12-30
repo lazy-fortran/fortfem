@@ -204,7 +204,7 @@ if(NOT TARGET fortnum)
     endif()
     FetchContent_Declare(fortnum
         GIT_REPOSITORY https://github.com/lazy-fortran/fortnum.git
-        GIT_TAG 3ca42bfff96c50ee81cd7db2a7724cedd3568be5
+        GIT_TAG bc7a8ad597702c8a29b167dfd71ebd2ad99a5817
         GIT_SHALLOW FALSE)
     FetchContent_MakeAvailable(fortnum)
 endif()
@@ -246,7 +246,7 @@ if(NOT TARGET fortsparse)
     endif()
     FetchContent_Declare(fortsparse
         GIT_REPOSITORY https://github.com/lazy-fortran/fortsparse.git
-        GIT_TAG 512c04987c2cf03b3bb21e07954a5780ce3354c3
+        GIT_TAG a463f553ddf0dea41ac70e4950a8e46d7727f7a0
         GIT_SHALLOW FALSE)
     FetchContent_MakeAvailable(fortsparse)
 endif()
@@ -259,7 +259,7 @@ if(FORTFEM_WITH_PLOT AND NOT TARGET fortplot)
     endif()
     FetchContent_Declare(fortplot
         GIT_REPOSITORY https://github.com/lazy-fortran/fortplot.git
-        GIT_TAG e29495c91193ceca8a37ea22f443a68a30e103b9
+        GIT_TAG 55912effe13bb09374dfd606b49c41dbe7f7c3cf
         GIT_SHALLOW FALSE)
     FetchContent_MakeAvailable(fortplot)
 endif()
@@ -538,7 +538,7 @@ if(FORTFEM_ENABLE_ENZYME)
     # fixture support is included.
     FetchContent_Declare(fortnum_enzyme_support
         GIT_REPOSITORY https://github.com/lazy-fortran/fortnum.git
-        GIT_TAG 3ca42bfff96c50ee81cd7db2a7724cedd3568be5
+        GIT_TAG bc7a8ad597702c8a29b167dfd71ebd2ad99a5817
         GIT_SHALLOW FALSE
         SOURCE_SUBDIR cmake/enzyme-support)
     FetchContent_MakeAvailable(fortnum_enzyme_support)
