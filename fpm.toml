@@ -121,12 +121,12 @@ examples = [
 
 [dependencies]
 openmp = "*"
-fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "e29495c91193ceca8a37ea22f443a68a30e103b9" }
-fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "3ca42bfff96c50ee81cd7db2a7724cedd3568be5" }
-fortsparse = { git = "https://github.com/lazy-fortran/fortsparse.git", rev = "512c04987c2cf03b3bb21e07954a5780ce3354c3" }
+fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "55912effe13bb09374dfd606b49c41dbe7f7c3cf" }
+fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "bc7a8ad597702c8a29b167dfd71ebd2ad99a5817" }
+fortsparse = { git = "https://github.com/lazy-fortran/fortsparse.git", rev = "a463f553ddf0dea41ac70e4950a8e46d7727f7a0" }
 
 [dev-dependencies]
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "24708b47ec0039780f0124eebf9f0264a169d130" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "6c433d9685202db19f4b3ed5929fa8a38aa0181d" }
 test-drive = { git = "https://github.com/fortran-lang/test-drive.git", rev = "791484a79a24cbc00be6f74e53c6e030cb75efe2" }
 
 [[executable]]
@@ -145,6 +145,7 @@ source-dir = "benchmark/lab/dtn"
 main = "dtn_build_bench.f90"
 
 [extra.fo]
+raise-pins = true
 # CPU seconds over all threads: the standard multithreaded FEM/BEM cases use up
 # to about 130 s, the rate studies in *_slow far more.
 test-timeout = 300
