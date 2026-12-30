@@ -10,9 +10,9 @@ trap cleanup EXIT
 (
     cd "$repository_dir"
     FO_JOBS=1 timeout --foreground 30s fo build >"$fixture_dir/build.log"
-    timeout --foreground 30s fo exec --no-build mixed_poisson \
+    timeout --foreground 30s fo run mixed_poisson \
         >"$fixture_dir/mixed_poisson.log"
-    timeout --foreground 30s fo exec --no-build sheet_current_surface_gallery \
+    timeout --foreground 30s fo run sheet_current_surface_gallery \
         >"$fixture_dir/sheet_current_surface_gallery.log"
 )
 

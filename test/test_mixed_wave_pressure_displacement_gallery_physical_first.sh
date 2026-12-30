@@ -9,7 +9,7 @@ log_file="${TMPDIR:-/tmp}/fortfem-mixed-wave-pressure-displacement.log"
 rm -rf -- "$output_directory"
 (
     cd "$repository_dir"
-    timeout --foreground 10s fo exec --no-build \
+    timeout --foreground 10s fo run \
         mixed_wave_pressure_displacement_gallery >"$log_file"
 )
 

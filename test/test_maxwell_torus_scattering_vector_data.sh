@@ -12,7 +12,7 @@ log_file="${TMPDIR:-/tmp}/fortfem-maxwell-torus-vector-gallery.log"
 (
     cd "$repository_dir"
     timeout --foreground "${EXAMPLE_TIMEOUT:-10}s" env MAXWELL_TORUS_FAST=1 \
-        fo exec --no-build --example maxwell_torus_curved_scattering >"$log_file"
+        fo run maxwell_torus_curved_scattering >"$log_file"
 )
 
 test -s "$output_directory/maxwell_torus_solution_2d.png"

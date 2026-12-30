@@ -11,7 +11,7 @@ rm -rf -- "$output_directory"
     # Build is a separate CI step; this timeout covers only execution and
     # output validation for the gallery.
     timeout --foreground "${EXAMPLE_TIMEOUT:-10}s" \
-        fo exec --no-build cgl_pressure_3d_gallery >"$log_file"
+        fo run cgl_pressure_3d_gallery >"$log_file"
 )
 
 test -s "$output_directory/solution.png"

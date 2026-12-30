@@ -13,7 +13,7 @@ log_file="${TMPDIR:-/tmp}/fortfem-vector-open-boundary-gallery.log"
     cd "$repository_dir"
     timeout --foreground "${EXAMPLE_TIMEOUT:-10}s" \
         env MAXWELL_VECTOR_OPEN_BOUNDARY_FAST=1 \
-        fo exec --no-build --example maxwell_vector_open_boundary_parity_gallery \
+        fo run maxwell_vector_open_boundary_parity_gallery \
         >"$log_file"
 )
 
