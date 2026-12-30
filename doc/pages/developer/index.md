@@ -6,7 +6,7 @@ title: Developer guide
 
 ```bash
 fpm build
-make test
+fo test
 ```
 
 [AGENTS.md](https://github.com/lazy-fortran/fortfem/blob/main/AGENTS.md)
