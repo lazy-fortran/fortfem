@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo_root"
-fo exec solver_benchmark >/tmp/fortfem_solver_benchmark_gallery.log
+fo run solver_benchmark >/tmp/fortfem_solver_benchmark_gallery.log
 
 output_dir=output/example/solver_benchmark
 test "$(head -n 1 "$output_dir/gallery_sequence.txt")" = physical_solution

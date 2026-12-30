@@ -9,7 +9,7 @@ rm -rf -- "$output_directory"
 (
     cd "$repository_dir"
     timeout --foreground "${EXAMPLE_TIMEOUT:-10}s" \
-        fo exec --no-build circular_dtn_modes >"$log_file"
+        fo run circular_dtn_modes >"$log_file"
 )
 
 test -s "$output_directory/circular_dtn_field_2d.png"

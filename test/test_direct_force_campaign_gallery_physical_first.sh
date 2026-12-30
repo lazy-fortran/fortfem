@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo_root"
-fo exec direct_force_campaign_gallery >/tmp/fortfem_direct_force_gallery.log
+fo run direct_force_campaign_gallery >/tmp/fortfem_direct_force_gallery.log
 
 output_dir=output/example/direct_force_campaign_gallery
 test -s "$output_dir/direct_force_torus_solution_3d.png"

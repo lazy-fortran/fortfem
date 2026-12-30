@@ -73,7 +73,7 @@ run_codegen() {
     if [[ "$codegen_runner" == "fpm" ]]; then
         fpm run --target "$target" --profile release
     else
-        fo exec --no-build "$target"
+        fo run "$target"
     fi
 }
 

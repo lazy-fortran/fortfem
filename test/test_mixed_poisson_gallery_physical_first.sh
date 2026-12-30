@@ -3,7 +3,7 @@ set -euo pipefail
 
 repo_root=$(cd "$(dirname "$0")/.." && pwd)
 cd "$repo_root"
-fo exec mixed_poisson >/tmp/fortfem_mixed_poisson_gallery.log
+fo run mixed_poisson >/tmp/fortfem_mixed_poisson_gallery.log
 
 output_dir=output/example/mixed_poisson
 test "$(head -n 1 "$output_dir/gallery_sequence.txt")" = physical_solution

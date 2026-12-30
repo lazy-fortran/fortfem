@@ -7,7 +7,7 @@ output_directory="$repository_dir/output/example/team20_neutral_benchmark"
 
 (
     cd "$repository_dir"
-    timeout --foreground 10s fo exec --no-build --example team20_neutral_benchmark \
+    timeout --foreground 10s fo run team20_neutral_benchmark \
         >/tmp/fortfem-team20-neutral-gallery.log
 )
 

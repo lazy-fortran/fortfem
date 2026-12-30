@@ -10,7 +10,7 @@ log_file="${TMPDIR:-/tmp}/fortfem-sheet-current-surface-gallery.log"
 
 (
     cd "$repository_dir"
-    timeout --foreground 10s fo exec --no-build --example sheet_current_surface_gallery \
+    timeout --foreground 10s fo run sheet_current_surface_gallery \
         >"$log_file"
 )
 
