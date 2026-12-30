@@ -9,7 +9,7 @@ lists the build and test commands and the conventions of the code.
    published value or a separate implementation.
 4. Regenerate generated sources with `tools/codegen/generate.sh` when their
    generator changes; the check `tools/codegen/check_generated.sh` must pass.
-5. Run `make test` before proposing the change.
+5. Run `fo test` before proposing the change.
 
 Pointwise kernels are generated from symbolic definitions with
 [fortsym](https://github.com/lazy-fortran/fortsym); do not edit files under

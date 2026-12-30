@@ -22,9 +22,9 @@ FortFEM is a modern Fortran finite element library designed for ease of use, ins
 - **Use `fpm run --example <name>` to run examples**
 
 ### Test Commands
-- **Run the standard tests**: `make test` (everything except `*_slow`; as in CI)
-- **Run the slow tests**: `make test-slow`
-- **Run the standard tests with runtime checks**: `make test-debug` (debug profile: bounds, allocation and floating-point traps; run in CI)
+- **Run the standard tests**: `fo test` with [fo](https://github.com/lazy-fortran/fo) (everything except `*_slow`)
+- **Run the slow tests**: `fo test --all "*_slow"`
+- **Run the standard tests with runtime checks**: `fo test --profile debug` (bounds, allocation and floating-point traps)
 - **Run one test**: `fpm test test-name` (do not use a bare `fpm test`: it starts every test program at once and oversubscribes the machine)
 - **Run specific test**: `fpm test test-name`
 - **Run tests with coverage**: `fpm test --flag "--coverage"`
