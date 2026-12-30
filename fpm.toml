@@ -121,12 +121,12 @@ examples = [
 
 [dependencies]
 openmp = "*"
-fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "55912effe13bb09374dfd606b49c41dbe7f7c3cf" }
-fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "bc7a8ad597702c8a29b167dfd71ebd2ad99a5817" }
-fortsparse = { git = "https://github.com/lazy-fortran/fortsparse.git", rev = "a463f553ddf0dea41ac70e4950a8e46d7727f7a0" }
+fortplot = { git = "https://github.com/lazy-fortran/fortplot.git", rev = "f99f3690b54765a74afa3c715d886ffe7534f0b8" }
+fortnum = { git = "https://github.com/lazy-fortran/fortnum.git", rev = "dfda66498a1a7507b3bafa99ef57f7abf7ef66bd" }
+fortsparse = { git = "https://github.com/lazy-fortran/fortsparse.git", rev = "92bc9f297244fc55b9f51d7d00ff31840d9c8687" }
 
 [dev-dependencies]
-fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "6c433d9685202db19f4b3ed5929fa8a38aa0181d" }
+fortstd = { git = "https://github.com/lazy-fortran/fortstd.git", rev = "ebe02fcfca0480b70edd64e4e1cfb676d4735f66" }
 test-drive = { git = "https://github.com/fortran-lang/test-drive.git", rev = "791484a79a24cbc00be6f74e53c6e030cb75efe2" }
 
 [[executable]]
